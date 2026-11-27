@@ -1,0 +1,342 @@
+From c36f7f158d657a948cde91243956bdaa6adf8b8a Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 26 Nov 2026 14:15:24 +0700
+Subject: [PATCH] Brands stay in English, Used as a Buyee filter (0.4.3)
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01ES1LSd2JRsXms9FSepxi3e
+---
+ CHANGELOG.md                   | 10 ++++++++++
+ README.md                      |  2 +-
+ docs/USER_GUIDE.md             |  6 +++++-
+ package-lock.json              |  4 ++--
+ package.json                   |  2 +-
+ resources/data/defaults.json   |  2 +-
+ resources/js/app.js            | 23 ++++++++++++++--------
+ resources/js/core.js           | 36 ++++++++++++++++++++++++++++++++--
+ scripts/translation-check.mjs  |  2 +-
+ test/core.test.mjs             | 28 ++++++++++++++++++++++++++
+ test/translation-criteria.json |  6 ++++--
+ 11 files changed, 102 insertions(+), 19 deletions(-)
+
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 453ff01..d45ea74 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -1,5 +1,15 @@
+ # Changelog
+ 
++## 0.4.3 — 2026-11-26
++
++More results: brands in English, "Used" as a filter.
++
++- Foreign brand names stay in English (*bass pro shops cap* → *Bass Pro Shops キャップ*). Sellers list them that way; the katakana version found less than half as many items. Japanese brands still go into katakana.
++- **Used / second-hand** now uses Buyee's used-condition filter instead of adding 中古 to the search. In a test, 中古 cut 230 hits to 22.
++- Saved DeepL translations are refreshed once so old katakana brand names don't stick; hand edits that keep English brand names are kept.
++- When DeepL keeps a word in English, the note is no longer shown as an error.
++- Translation test: two brand cases added; matching ignores letter case.
++
+ ## 0.4.2 — 2026-11-26
+ 
+ Broad first, and see what you changed.
+diff --git a/README.md b/README.md
+index 3656d49..14e3e7b 100644
+--- a/README.md
++++ b/README.md
+@@ -2,7 +2,7 @@
+ 
+ A small Windows app that turns a product idea into the Japanese search that finds it on [Buyee](https://buyee.jp), with Buyee's filters already set.
+ 
+-Type **"surf fishing reel"**, get **投げ釣り リール** (*nagezuri rīru*), add 中古 and まとめ売り from the dropdowns, tick *Free delivery within Japan*, and open the search on Buyee in one click.
++Type **"surf fishing reel"**, get **投げ釣り リール** (*nagezuri rīru*), add *Used* and まとめ売り from the dropdowns, tick *Free delivery within Japan*, and open the search on Buyee in one click.
+ 
+ - **English → seller Japanese.** DeepL is briefed like a sourcer ("give the keywords sellers use in listing titles"), so you get デジカメ, not デジタルカメラ.
+ - **Romaji under every Japanese line**, generated offline.
+diff --git a/docs/USER_GUIDE.md b/docs/USER_GUIDE.md
+index 03841a6..4397e33 100644
+--- a/docs/USER_GUIDE.md
++++ b/docs/USER_GUIDE.md
+@@ -45,10 +45,14 @@ These add Japanese words to the search. They start at **Any** / **None** for the
+ 
+ | Dropdown | Examples |
+ |---|---|
+-| Selling condition | 中古 (used), 稼働品 (running, for watches), ジャンク (junk), 美品 (excellent) |
++| Selling condition | Used (Buyee filter), 稼働品 (running, for watches), ジャンク (junk), 美品 (excellent) |
+ | Selling format | Any format, 1円 (¥1-start auction), まとめ売り (bulk lot), セット (set) |
+ | Additional filter | 本体のみ (unit only), 箱付き (with box), 部品取り (for parts), plus your own |
+ 
++**Used / second-hand** is sent to Buyee as its *used* condition filter instead of the word 中古: most sellers never write 中古 in the title, so the word hid about 9 in 10 listings. If you tick conditions in Buyee filters (section 5), those win.
++
++**Brands:** foreign brands stay in English (*bass pro shops cap* → *Bass Pro Shops キャップ*), because that's how Japanese sellers list them. Japanese brands go into katakana (シマノ, ダイワ).
++
+ **+ Add custom filter:** type a filter in English or Japanese, check the Japanese and romaji, then click **Add filter**. It's added to the list and selected.
+ 
+ ## Your Japanese search query
+diff --git a/package-lock.json b/package-lock.json
+index 4564f9a..2a71f05 100644
+--- a/package-lock.json
++++ b/package-lock.json
+@@ -1,12 +1,12 @@
+ {
+   "name": "buyee-search-builder",
+-  "version": "0.4.2",
++  "version": "0.4.3",
+   "lockfileVersion": 3,
+   "requires": true,
+   "packages": {
+     "": {
+       "name": "buyee-search-builder",
+-      "version": "0.4.2",
++      "version": "0.4.3",
+       "dependencies": {
+         "@neutralinojs/lib": "6.10.0",
+         "kuroshiro": "1.2.1",
+diff --git a/package.json b/package.json
+index 73401eb..891eaba 100644
+--- a/package.json
++++ b/package.json
+@@ -1,6 +1,6 @@
+ {
+   "name": "buyee-search-builder",
+-  "version": "0.4.2",
++  "version": "0.4.3",
+   "private": true,
+   "description": "Small Windows app that builds Japanese search queries for Buyee, with DeepL translation and offline romaji.",
+   "type": "module",
+diff --git a/resources/data/defaults.json b/resources/data/defaults.json
+index babe6af..3528185 100644
+--- a/resources/data/defaults.json
++++ b/resources/data/defaults.json
+@@ -12,7 +12,7 @@
+   ],
+   "conditions": [
+     { "en": "Any condition", "ja": "" },
+-    { "en": "Used / second-hand", "ja": "中古" },
++    { "en": "Used / second-hand", "ja": "@used" },
+     { "en": "Running, for watches", "ja": "稼働品" },
+     { "en": "Working", "ja": "動作品" },
+     { "en": "Tested and working", "ja": "動作確認済み" },
+diff --git a/resources/js/app.js b/resources/js/app.js
+index d3b9c32..09329ab 100644
+--- a/resources/js/app.js
++++ b/resources/js/app.js
+@@ -1,5 +1,5 @@
+ import {
+-  hasJapanese, isUntranslated, buildQuery, buyeeUrl, lookupWord, rememberWord,
++  hasJapanese, isUntranslated, buildQuery, buyeeUrl, isFilterToken, conditionsFor, migrateWords, WORDS_REV, lookupWord, rememberWord,
+   addItem, removeItem, seedWords, BUYEE_CONDITIONS, BUYEE_OPTIONS, BUYEE_SORTS, DEFAULT_SORT,
+   CURRENCIES, DEFAULT_CURRENCY, toJpy, nextTheme, THEMES
+ } from "./core.js";
+@@ -33,7 +33,7 @@ async function toJapanese(text) {
+   const ja = await translateWithDeepL(t);
+   if (isUntranslated(t, ja)) {
+     // Not saved: next time DeepL gets another chance, or you type the Japanese.
+-    return { ja, source: "DeepL kept it in English. Type the Japanese if you know it.", warn: true };
++    return { ja, source: "Kept in English. Fine for foreign brands; type the Japanese if you know it." };
+   }
+   state.words = rememberWord(state.words, t, ja);
+   save("words", state.words);
+@@ -88,7 +88,9 @@ function fillSelect(el, items, keep) {
+   el.replaceChildren(...items.map((it) => {
+     const o = document.createElement("option");
+     o.value = it.ja;
+-    o.textContent = !it.ja ? it.en : it.en === it.ja ? it.ja : `${it.en} (${it.ja})`;
++    o.textContent = !it.ja ? it.en
++      : isFilterToken(it.ja) ? `${it.en} (Buyee filter)`
++      : it.en === it.ja ? it.ja : `${it.en} (${it.ja})`;
+     return o;
+   }));
+   if (keep !== undefined && items.some((i) => i.ja === keep)) el.value = keep;
+@@ -267,10 +269,12 @@ function flash(text) {
+ async function main() {
+   await initPlatform();
+   state.defaults = await (await fetch("data/defaults.json")).json();
+-  // Drop saved "translations" that are still English (saved by v0.1.0).
+-  const saved = Object.fromEntries(Object.entries(await load("words", {})).filter(([, ja]) => hasJapanese(ja)));
++  // Drop saved "translations" that are still English, and reset old DeepL
++  // answers once when the translation rules change (see migrateWords).
++  const saved = migrateWords(await load("words", {}), await load("wordsRev", 1));
+   state.words = { ...seedWords(state.defaults), ...saved };
+   save("words", saved);
++  save("wordsRev", WORDS_REV);
+   state.presets = await load("presets", state.defaults.presets);
+   state.filters = await load("filters", []);
+ 
+@@ -375,7 +379,8 @@ async function main() {
+     updateCount();
+   }
+   function updateCount() {
+-    const n = buyee.conditions.length + buyee.options.length + Object.values(buyee.prices).filter((v) => Number(v) > 0).length;
++    const used = !buyee.conditions.length && conditionsFor($("cond").value).length ? 1 : 0;
++    const n = buyee.conditions.length + used + buyee.options.length + Object.values(buyee.prices).filter((v) => Number(v) > 0).length;
+     $("filterCount").textContent = n ? `· ${n} filter${n > 1 ? "s" : ""}` : "";
+   }
+   async function updateRate() {
+@@ -388,6 +393,7 @@ async function main() {
+       : "No exchange rate yet (offline). Switch to ¥ JPY or connect to the internet.";
+   }
+   const persist = () => { save("buyeeFilters", buyee); updateCount(); markBuyee(); };
++  $("cond").addEventListener("change", updateCount);
+ 
+   for (const box of ["bConditions", "bOptions"]) {
+     $(box).addEventListener("click", (e) => {
+@@ -423,7 +429,8 @@ async function main() {
+     if (buyee.currency !== "JPY" && !rate && Object.keys(buyee.prices).some((k) => Number(buyee.prices[k]) > 0)) {
+       flash("Prices skipped: no exchange rate. Use ¥ JPY.");
+     }
+-    openUrl(buyeeUrl(q, { conditions: buyee.conditions, options: buyee.options, prices, sort: buyee.sort }));
++    const conditions = conditionsFor($("cond").value, buyee.conditions);
++    openUrl(buyeeUrl(q, { conditions, options: buyee.options, prices, sort: buyee.sort }));
+   });
+ 
+   // theme and internet indicator
+@@ -511,7 +518,7 @@ async function main() {
+   $("reset").addEventListener("click", () => {
+     $("en").value = ""; $("ja").value = ""; $("ja").classList.remove("edited"); $("src").textContent = ""; $("jaRomaji").textContent = "";
+     $("cond").value = ""; $("fmt").value = ""; $("ext").value = "";
+-    renderQuery(); $("en").focus();
++    $("cond").dispatchEvent(new Event("change")); $("en").focus();
+   });
+ 
+   renderPresets();
+diff --git a/resources/js/core.js b/resources/js/core.js
+index f351300..16c12cb 100644
+--- a/resources/js/core.js
++++ b/resources/js/core.js
+@@ -25,7 +25,7 @@ export function buildQuery(parts) {
+   const out = [];
+   for (const p of parts) {
+     const v = String(p || "").replace(/\s+/g, " ").trim();
+-    if (!v || seen.has(v)) continue;
++    if (!v || seen.has(v) || isFilterToken(v)) continue;
+     seen.add(v);
+     out.push(v);
+   }
+@@ -43,6 +43,23 @@ export const BUYEE_CONDITIONS = [
+   { id: "7", en: "Overall poor condition" }
+ ];
+ 
++// Dropdown values that start with "@" are Buyee filters, not search words.
++// "Used" is one: sellers rarely type 中古 in titles, so the keyword threw away
++// most listings (230 hits -> 22 in a Nov 2026 test). Buyee's condition filter
++// uses the condition every seller must pick instead.
++export const USED = "@used";
++export const USED_STATUSES = ["3", "4", "5", "6", "7"];
++export function isFilterToken(v) {
++  return String(v || "").startsWith("@");
++}
++
++// Buyee condition ids for the Open link: ticks in Buyee filters win;
++// otherwise "Used" in Selling condition means every used grade.
++export function conditionsFor(sellingCondition, ticked = []) {
++  if (ticked.length) return ticked;
++  return sellingCondition === USED ? [...USED_STATUSES] : [];
++}
++
+ export const BUYEE_OPTIONS = [
+   { param: "new", en: "Newly posted" },
+   { param: "freeshipping", en: "Free delivery within Japan" },
+@@ -172,7 +189,8 @@ export const DEEPL_CONTEXT =
+ export const DEEPL_INSTRUCTIONS = [
+   "I am sourcing second-hand goods in Japan. Translate the text into the search keywords Japanese sellers write in Yahoo! Auctions and Mercari listing titles, not into a sentence.",
+   "Prefer the short everyday forms sellers use, for example デジカメ for digital camera, 投げ竿 for surf fishing rod, 投げ釣り リール for surf fishing reel.",
+-  "Write brand and model names in the katakana Japanese sellers use (シマノ, ダイワ, セイコー, オシアコンクエスト). Keep model numbers and letters like SP, LL, 3DS as they are.",
++  "Keep brand names from outside Japan in their original English spelling, as sellers write them (Bass Pro Shops, Abu Garcia, Zippo, Coleman). Translate only the item words around them.",
++  "Write Japanese brand and model names in the katakana Japanese sellers use (シマノ, ダイワ, セイコー, オシアコンクエスト). Keep model numbers and letters like SP, LL, 3DS as they are.",
+   "Separate keywords with a single space. Do not add particles such as の or 用, brackets, or punctuation."
+ ];
+ 
+@@ -206,6 +224,20 @@ export function isUntranslated(source, result) {
+   return !hasJapanese(result);
+ }
+ 
++// Saved translations are reset once when the translation rules change, so old
++// answers (like バスプロショップス for Bass Pro Shops) don't stick around.
++// Entries that already keep Latin letters next to Japanese are kept: those are
++// usually hand edits like "bass pro shops キャップ".
++export const WORDS_REV = 2;
++export function migrateWords(saved, rev) {
++  const out = {};
++  for (const [en, ja] of Object.entries(saved || {})) {
++    if (!hasJapanese(ja)) continue;
++    if (rev >= WORDS_REV || /[A-Za-z]/.test(ja)) out[en] = ja;
++  }
++  return out;
++}
++
+ // Command line for Windows' built-in curl.exe. The body goes in a UTF-8 file so
+ // Japanese text and quotes never pass through the shell.
+ export function curlCommand({ key, bodyFile, windows = true }) {
+diff --git a/scripts/translation-check.mjs b/scripts/translation-check.mjs
+index f8a8a9d..120a3f1 100644
+--- a/scripts/translation-check.mjs
++++ b/scripts/translation-check.mjs
+@@ -9,7 +9,7 @@ const key = (process.env.DEEPL_API_KEY || "").trim();
+ if (!key) { console.error("DEEPL_API_KEY is not set."); process.exit(1); }
+ 
+ const { cases } = JSON.parse(fs.readFileSync(new URL("../test/translation-criteria.json", import.meta.url), "utf8"));
+-const squash = (s) => s.replace(/\s+/g, "");
++const squash = (s) => s.replace(/\s+/g, "").toLowerCase();
+ 
+ async function translate(text, instructions) {
+   const r = await fetch(deeplEndpoint(key), {
+diff --git a/test/core.test.mjs b/test/core.test.mjs
+index 06adbc2..79c74e1 100644
+--- a/test/core.test.mjs
++++ b/test/core.test.mjs
+@@ -195,3 +195,31 @@ test("start-with-Windows registry commands", () => {
+   assert.equal(c.parseRegQuery(out), exe);
+   assert.equal(c.parseRegQuery("ERROR: The system was unable to find the specified registry key or value."), null);
+ });
++
++test("Used is a Buyee filter, not a search word", () => {
++  assert.equal(c.buildQuery(["bass pro shops キャップ", c.USED, ""]), "bass pro shops キャップ");
++  assert.deepEqual(c.conditionsFor(c.USED), ["3", "4", "5", "6", "7"]);
++  assert.deepEqual(c.conditionsFor(c.USED, ["1"]), ["1"]);
++  assert.deepEqual(c.conditionsFor("ジャンク"), []);
++  assert.deepEqual(c.conditionsFor(""), []);
++  const url = c.buyeeUrl("bass pro shops cap", { conditions: c.conditionsFor(c.USED) });
++  assert.match(url, /item_status=3%2C4%2C5%2C6%2C7/);
++  assert.doesNotMatch(url, /%E4%B8%AD%E5%8F%A4/); // no 中古 in the query
++});
++
++test("defaults: Used maps to the Buyee filter", async () => {
++  const { readFile } = await import("node:fs/promises");
++  const d = JSON.parse(await readFile(new URL("../resources/data/defaults.json", import.meta.url), "utf8"));
++  assert.equal(d.conditions.find((x) => x.en.startsWith("Used")).ja, c.USED);
++});
++
++test("migrateWords resets old DeepL answers once, keeps brand edits", () => {
++  const saved = { "bass pro shops cap": "バスプロショップス キャップ", "zippo lighter": "Zippo ライター", "x": "x" };
++  assert.deepEqual(c.migrateWords(saved, 1), { "zippo lighter": "Zippo ライター" });
++  assert.deepEqual(c.migrateWords(saved, c.WORDS_REV), { "bass pro shops cap": "バスプロショップス キャップ", "zippo lighter": "Zippo ライター" });
++});
++
++test("DeepL instructions stay within DeepL's limits", () => {
++  assert.ok(c.DEEPL_INSTRUCTIONS.length <= c.MAX_INSTRUCTIONS);
++  for (const i of c.DEEPL_INSTRUCTIONS) assert.ok(i.length <= c.MAX_INSTRUCTION_LENGTH, i);
++});
+diff --git a/test/translation-criteria.json b/test/translation-criteria.json
+index 7986132..bdbf477 100644
+--- a/test/translation-criteria.json
++++ b/test/translation-criteria.json
+@@ -1,5 +1,5 @@
+ {
+-  "_about": "Translation quality test. Each English input passes if DeepL's cleaned output matches one of the accepted answers (spaces ignored). Edit this list to change what 'good' means.",
++  "_about": "Translation quality test. Each English input passes if DeepL's cleaned output matches one of the accepted answers (spaces and letter case ignored). Edit this list to change what 'good' means.",
+   "cases": [
+     { "en": "surf fishing reel", "accept": ["投げ釣り リール", "投げリール", "投げ釣りリール"] },
+     { "en": "surf fishing rod", "accept": ["投げ竿", "サーフロッド", "投竿"] },
+@@ -10,6 +10,8 @@
+     { "en": "Nintendo 3DS LL", "accept": ["ニンテンドー3DS LL", "3DS LL"] },
+     { "en": "shimano ocea conquest", "accept": ["シマノ オシアコンクエスト", "シマノ オシア コンクエスト"] },
+     { "en": "seiko automatic watch junk", "accept": ["セイコー 自動巻き 腕時計 ジャンク", "セイコー 自動巻 腕時計 ジャンク", "セイコー 自動巻き腕時計 ジャンク", "セイコー 自動巻き腕時計 ジャンク品", "セイコー 自動巻き ジャンク"] },
+-    { "en": "bait reel", "accept": ["ベイトリール"] }
++    { "en": "bait reel", "accept": ["ベイトリール"] },
++    { "en": "bass pro shops cap", "accept": ["Bass Pro Shops キャップ", "Bass Pro Shops 帽子"] },
++    { "en": "abu garcia bait reel", "accept": ["Abu Garcia ベイトリール", "アブガルシア ベイトリール"] }
+   ]
+ }
+-- 
+2.43.0
+

@@ -1,0 +1,421 @@
+From fbc36c727889a2b03afcbb3a6e4e44ec83b16375 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 26 Nov 2026 11:31:43 +0700
+Subject: [PATCH] Windows Startup switch, drop update notifications (0.4.1)
+
+- 'Windows Startup' switch after the pin: per-user HKCU Run value with
+  --path so the app finds its files when Windows starts it from System32;
+  self-heals if the folder moves.
+- Remove the notification permission prompt and Windows notifications;
+  the globe's update arrow and background checks cover it.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01ES1LSd2JRsXms9FSepxi3e
+---
+ CHANGELOG.md             |  7 +++++
+ docs/ARCHITECTURE.md     | 10 ++++--
+ docs/USER_GUIDE.md       |  4 ++-
+ neutralino.config.json   |  3 +-
+ package-lock.json        |  4 +--
+ package.json             |  2 +-
+ resources/index.html     |  5 ++-
+ resources/js/app.js      | 67 ++++++++++++++++++----------------------
+ resources/js/core.js     | 35 +++++++++++++++++++++
+ resources/js/platform.js | 28 ++++++++++++-----
+ resources/styles.css     | 10 ++++--
+ test/core.test.mjs       | 12 +++++++
+ 12 files changed, 130 insertions(+), 57 deletions(-)
+
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index f6b7201..787c965 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -1,5 +1,12 @@
+ # Changelog
+ 
++## 0.4.1 — 2026-11-26
++
++Windows Startup, and a simpler update flow.
++
++- New **Windows Startup** switch (after the pin): opens the app when you sign in to Windows. Per-user (no admin), visible in Task Manager → Startup apps; if you move the app's folder, the startup entry follows the copy you last opened.
++- Removed the update-notification permission prompt and Windows notifications: the green up-arrow on the globe already shows when an update is ready, and the app checks in the background.
++
+ ## 0.4.0 — 2026-11-26
+ 
+ Updates you notice, and your search kept.
+diff --git a/docs/ARCHITECTURE.md b/docs/ARCHITECTURE.md
+index d76f82a..a40a5d7 100644
+--- a/docs/ARCHITECTURE.md
++++ b/docs/ARCHITECTURE.md
+@@ -93,18 +93,22 @@ Neutralino storage, kept in `.storage/` next to the exe (portable).
+ | `pinned` | keep-on-top on/off |
+ | `homeCountry` | 3-letter code of the home flag, e.g. `THA` |
+ | `session` | last search: `{ en, ja, edited, src, cond, fmt, ext }` |
+-| `notifyUpdates` | `true`/`false`; missing = not asked yet |
+-| `notifiedVersion` | last version a notification was shown for |
+ 
+ ## Updates
+ 
+ 1. On start, the app fetches `NL_UPDATE_URL` (`https://<owner>.github.io/<repo>/update.json`).
+ 2. It checks again every 30 minutes, and when the globe is clicked.
+-3. If `update.json` has a newer `version`, the globe turns into an up-arrow and, if the user allowed it, a Windows notification is shown once per version (`Neutralino.os.showNotification`).
++3. If `update.json` has a newer `version`, the globe turns into an up-arrow.
+ 4. Clicking the arrow asks for confirmation, saves the current search, downloads `resources.neu` from the same site, replaces the local one, and restarts.
+ 
+ Only `resources.neu` is updated. The exe itself changes only when the Neutralino version changes, which needs a fresh download from Releases. GitHub Pages is used because Neutralino's updater runs `fetch` inside the page, which needs CORS headers; GitHub Pages provides them, and release-asset downloads don't.
+ 
++## Start with Windows
++
++The **Windows Startup** switch writes or deletes the value `BuyeeSearchBuilder` under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` with `reg.exe` (per-user, no admin). The value is `"<exe>" --path="<folder>"`: Windows starts sign-in programs from System32, so `--path` tells Neutralino where `resources.neu` and `.storage` are. The registry is the source of truth; nothing is stored in `.storage`. On every start, if the value points to a different folder, it's rewritten to the running copy.
++
++**Why not Program Files?** Self-update replaces `resources.neu` next to the exe, and programs in Program Files can't write there without admin rights. The portable folder keeps updates silent.
++
+ ## Build-time variables
+ 
+ Set by `scripts/prepare-build.mjs` in CI and exposed to the page as `NL_*` globals:
+diff --git a/docs/USER_GUIDE.md b/docs/USER_GUIDE.md
+index edba91a..1007b52 100644
+--- a/docs/USER_GUIDE.md
++++ b/docs/USER_GUIDE.md
+@@ -9,11 +9,14 @@ The screen runs top to bottom in the order you build a search: product, then con
+ | Coloured dot | Switches theme: **Dark → Paper white → Red**. The dot shows the colour of the *next* theme. Your choice is remembered. |
+ | Globe | **Green dot:** online. **Red dot:** offline, so translation, the exchange rate and Buyee won't work. Checked every 30 seconds. **Green up-arrow:** an update is ready; click it to restart on the new version. Clicking the globe otherwise checks for updates now. |
+ | Pin | **Keep on top:** the window stays above other windows (handy next to your browser). Click again to turn off. Remembered. |
++| Windows Startup | Switch: when it's green, the app opens when you sign in to Windows. No admin rights needed; it appears in Task Manager → Startup apps. If you move the app's folder, open it once from the new place and the setting follows. |
+ 
+ The flags top-right show your home country and Japan. Click the home flag to choose any ASEAN member country; for now this only changes the flag.
+ 
+ **Tip:** to start the app from the taskbar, run it once, right-click its taskbar icon and choose **Pin to taskbar**.
+ 
++**Several copies?** Each copy of the app (desktop, USB stick) checks for updates itself and shows the arrow when it's behind, so whichever copy you open can be brought up to date.
++
+ ## 1. Product
+ 
+ - **English box:** type the product. After a short pause (or when you press **Enter**), the Japanese appears underneath with romaji in grey.
+@@ -73,7 +76,6 @@ Presets, custom filters, saved words, Buyee filters and theme are stored in the
+ 
+ - The app checks for a new version when it starts and every 30 minutes.
+ - When one is ready, the globe turns into a **green up-arrow**. Click it, choose **Restart and update**, and the app restarts on the new version.
+-- **Notifications:** the first time you open version 0.4.0 or later, the app asks whether it may show a Windows notification when an update is ready. Change this any time with **Update notifications: on/off** at the bottom of the app.
+ - Your presets, filters, saved words and **your last search** are kept.
+ 
+ ## Your last search
+diff --git a/neutralino.config.json b/neutralino.config.json
+index 3c12971..9a5b18b 100644
+--- a/neutralino.config.json
++++ b/neutralino.config.json
+@@ -26,8 +26,7 @@
+     "clipboard.writeText",
+     "filesystem.writeBinaryFile",
+     "window.setAlwaysOnTop",
+-    "window.setTitle",
+-    "os.showNotification"
++    "window.setTitle"
+   ],
+   "globalVariables": {
+     "DEEPL_KEY": "",
+diff --git a/package-lock.json b/package-lock.json
+index 45cb1a7..452af89 100644
+--- a/package-lock.json
++++ b/package-lock.json
+@@ -1,12 +1,12 @@
+ {
+   "name": "buyee-search-builder",
+-  "version": "0.4.0",
++  "version": "0.4.1",
+   "lockfileVersion": 3,
+   "requires": true,
+   "packages": {
+     "": {
+       "name": "buyee-search-builder",
+-      "version": "0.4.0",
++      "version": "0.4.1",
+       "dependencies": {
+         "@neutralinojs/lib": "6.10.0",
+         "kuroshiro": "1.2.1",
+diff --git a/package.json b/package.json
+index 77d1c0f..6e7a846 100644
+--- a/package.json
++++ b/package.json
+@@ -1,6 +1,6 @@
+ {
+   "name": "buyee-search-builder",
+-  "version": "0.4.0",
++  "version": "0.4.1",
+   "private": true,
+   "description": "Small Windows app that builds Japanese search queries for Buyee, with DeepL translation and offline romaji.",
+   "type": "module",
+diff --git a/resources/index.html b/resources/index.html
+index f4e6bd1..8de9b9a 100644
+--- a/resources/index.html
++++ b/resources/index.html
+@@ -29,6 +29,9 @@
+           <path d="M9 3h6l-1 6 3 3v2H7v-2l3-3-1-6zM12 14v7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
+         </svg>
+       </button>
++      <button id="bootBtn" class="rect-toggle" type="button" role="switch" aria-checked="false" title="Open the app when you sign in to Windows">
++        <span class="knob" aria-hidden="true"></span>Windows Startup
++      </button>
+     </div>
+     <div class="flags">
+       <div class="home-pick">
+@@ -133,7 +136,7 @@
+     <small id="filterCount"></small>
+   </button>
+ 
+-  <p class="ver"><span id="ver"></span> · <button id="notifToggle" class="link ver-link" type="button"></button></p>
++  <p id="ver" class="ver"></p>
+ 
+   <div id="dialog" class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlgTitle" hidden>
+     <div class="dlg-card">
+diff --git a/resources/js/app.js b/resources/js/app.js
+index 3af69c7..034603a 100644
+--- a/resources/js/app.js
++++ b/resources/js/app.js
+@@ -6,7 +6,8 @@ import { romaji, initRomaji } from "./romaji.js";
+ import { ASEAN, JAPAN, flagSvg, findCountry } from "./flags.js";
+ import {
+   isDesktop, initPlatform, appVersion, load, save, translateWithDeepL,
+-  hasDeepLKey, copyText, openUrl, checkForUpdate, installUpdate, setAlwaysOnTop, notify
++  hasDeepLKey, copyText, openUrl, checkForUpdate, installUpdate, setAlwaysOnTop,
++  isWindows, currentExePath, getStartupPath, setStartup
+ } from "./platform.js";
+ 
+ const $ = (id) => document.getElementById(id);
+@@ -435,6 +436,31 @@ async function main() {
+     try { await setAlwaysOnTop(pinned); } catch { flash("Couldn't change keep-on-top."); }
+   });
+ 
++  // ---- start with Windows (power icon). The registry is the source of truth.
++  let atStartup = false;
++  const showBoot = () => {
++    $("bootBtn").classList.toggle("on", atStartup);
++    $("bootBtn").setAttribute("aria-checked", String(atStartup));
++    $("bootBtn").title = isWindows()
++      ? `Open the app when you sign in to Windows: ${atStartup ? "on" : "off"}`
++      : "Windows Startup works on Windows only";
++  };
++  try {
++    const registered = await getStartupPath();
++    atStartup = Boolean(registered);
++    // Folder moved? Point the startup entry at this copy.
++    if (registered && registered.toLowerCase() !== currentExePath().toLowerCase()) await setStartup(true);
++  } catch { /* leave as off */ }
++  showBoot();
++  $("bootBtn").addEventListener("click", async () => {
++    try {
++      await setStartup(!atStartup);
++      atStartup = !atStartup;
++      showBoot();
++      flash(atStartup ? "The app will open when you sign in to Windows." : "The app won't open with Windows any more.");
++    } catch (e) { flash(e.message); }
++  });
++
+   checkNet();
+   setInterval(checkNet, 30000);
+   window.addEventListener("online", checkNet);
+@@ -451,30 +477,12 @@ async function main() {
+     $("qRomaji").textContent = "Romaji unavailable.";
+   });
+ 
+-  // ---- updates: arrow on the globe + Windows notification (with permission)
+-  let notifyPref = await load("notifyUpdates", null); // null = not asked yet
+-  const showNotifPref = () => {
+-    $("notifToggle").textContent = `Update notifications: ${notifyPref ? "on" : "off"}`;
+-  };
+-  showNotifPref();
+-  $("notifToggle").addEventListener("click", async () => {
+-    notifyPref = !notifyPref;
+-    await save("notifyUpdates", notifyPref);
+-    showNotifPref();
+-    flash(notifyPref ? "You'll get a Windows notification when an update is ready." : "Update notifications are off.");
+-  });
+-
++  // ---- updates: the globe turns into an up-arrow (checked in the background)
+   async function checkUpdates({ manual = false } = {}) {
+     const m = await checkForUpdate();
+     net.update = m;
+     renderNet();
+-    if (!m) { if (manual) flash("You're on the latest version."); return; }
+-    if (notifyPref && (await load("notifiedVersion", "")) !== m.version) {
+-      try {
+-        await notify("Buyee Search Builder", `Version ${m.version} is ready. Click the arrow next to the theme dot to restart and update.`);
+-        await save("notifiedVersion", m.version);
+-      } catch { /* notifications unavailable: the arrow still shows */ }
+-    }
++    if (!m && manual) flash("You're on the latest version.");
+   }
+ 
+   $("net").addEventListener("click", async () => {
+@@ -495,22 +503,7 @@ async function main() {
+     try { await installUpdate(); } catch { flash("Update failed. Try again later."); }
+   });
+ 
+-  // Ask once, politely, before sending any Windows notification.
+-  if (notifyPref === null) {
+-    setTimeout(async () => {
+-      notifyPref = await ask({
+-        title: "Get update notifications?",
+-        text: "When a new version of the app is ready, Windows can show you a notification. You can change this any time at the bottom of the app.",
+-        yes: "Allow",
+-        no: "Not now"
+-      });
+-      await save("notifyUpdates", notifyPref);
+-      showNotifPref();
+-      checkUpdates();
+-    }, 1500);
+-  } else {
+-    checkUpdates();
+-  }
++  checkUpdates();
+   setInterval(checkUpdates, 30 * 60 * 1000);
+ }
+ 
+diff --git a/resources/js/core.js b/resources/js/core.js
+index 2b221c8..fdbceaf 100644
+--- a/resources/js/core.js
++++ b/resources/js/core.js
+@@ -83,6 +83,41 @@ export function thbToJpy(thb, thbPerJpy) {
+   return Math.round(v / r);
+ }
+ 
++// ---- Start with Windows (per-user, no admin): HKCU\...\Run registry value
++export const RUN_KEY = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run";
++export const RUN_NAME = "BuyeeSearchBuilder";
++
++// NL_PATH (app folder, may use "/") + the exe's file name from NL_ARGS[0].
++export function exePathFrom(nlPath, arg0) {
++  const dir = String(nlPath || "").replace(/\//g, "\\").replace(/\\+$/, "");
++  const name = String(arg0 || "BuyeeSearch.exe").split(/[\\/]/).pop().replace(/^"|"$/g, "") || "BuyeeSearch.exe";
++  return `${dir}\\${name}`;
++}
++
++// Windows starts sign-in programs from System32, so pass the app folder with
++// --path, or Neutralino can't find resources.neu and .storage.
++export function runValue(exePath) {
++  const dir = exePath.replace(/\\[^\\]*$/, "");
++  return `"${exePath}" --path="${dir}"`;
++}
++export function regAddCommand(exePath) {
++  return `reg add "${RUN_KEY}" /v ${RUN_NAME} /t REG_SZ /d "${runValue(exePath).replace(/"/g, '\\"')}" /f`;
++}
++export function regDeleteCommand() {
++  return `reg delete "${RUN_KEY}" /v ${RUN_NAME} /f`;
++}
++export function regQueryCommand() {
++  return `reg query "${RUN_KEY}" /v ${RUN_NAME}`;
++}
++// Reads the registered exe path (first quoted part) out of `reg query` output, or null.
++export function parseRegQuery(stdOut) {
++  const m = String(stdOut || "").match(new RegExp(`${RUN_NAME}\\s+REG_SZ\\s+(.+)`));
++  if (!m) return null;
++  const v = m[1].trim();
++  const q = v.match(/^"([^"]+)"/);
++  return q ? q[1] : v.split(/\s+--/)[0];
++}
++
+ export const THEMES = ["dark", "paper", "red"];
+ export function nextTheme(current) {
+   const i = THEMES.indexOf(current);
+diff --git a/resources/js/platform.js b/resources/js/platform.js
+index 44b4f68..1c81050 100644
+--- a/resources/js/platform.js
++++ b/resources/js/platform.js
+@@ -2,7 +2,10 @@
+ // runs in a plain browser for development (storage falls back to localStorage,
+ // translation reports that it needs the desktop app).
+ 
+-import { curlCommand, deeplBody, parseCurlOutput, cleanTranslation, searchClean, isNewer } from "./core.js";
++import {
++  curlCommand, deeplBody, parseCurlOutput, cleanTranslation, searchClean, isNewer,
++  exePathFrom, regAddCommand, regDeleteCommand, regQueryCommand, parseRegQuery
++} from "./core.js";
+ 
+ export const isDesktop = typeof window.Neutralino !== "undefined" && typeof window.NL_PORT !== "undefined";
+ 
+@@ -76,18 +79,27 @@ export async function translateWithDeepL(text) {
+   return searchClean(cleanTranslation(ja));
+ }
+ 
+-// ---- Windows notification (only called after the user allowed it in the app)
+-export async function notify(title, body) {
+-  if (!isDesktop) return false;
+-  await Neutralino.os.showNotification(title, body, "INFO");
+-  return true;
+-}
+-
+ // ---- window
+ export async function setAlwaysOnTop(on) {
+   if (isDesktop) await Neutralino.window.setAlwaysOnTop(Boolean(on));
+ }
+ 
++// ---- Start with Windows (HKCU Run key; no admin needed)
++export const isWindows = () => isDesktop && window.NL_OS === "Windows";
++export const currentExePath = () => exePathFrom(window.NL_PATH, (window.NL_ARGS || [])[0]);
++
++export async function getStartupPath() {
++  if (!isWindows()) return null;
++  const r = await Neutralino.os.execCommand(regQueryCommand());
++  return r.exitCode === 0 ? parseRegQuery(r.stdOut) : null;
++}
++
++export async function setStartup(on) {
++  if (!isWindows()) throw new Error("Start with Windows works on Windows only.");
++  const r = await Neutralino.os.execCommand(on ? regAddCommand(currentExePath()) : regDeleteCommand());
++  if (r.exitCode !== 0 && on) throw new Error(r.stdErr.trim() || "Couldn't change the Windows startup setting.");
++}
++
+ // ---- clipboard and links
+ export async function copyText(text) {
+   if (isDesktop) return Neutralino.clipboard.writeText(text);
+diff --git a/resources/styles.css b/resources/styles.css
+index 4b359de..7a41cad 100644
+--- a/resources/styles.css
++++ b/resources/styles.css
+@@ -20,7 +20,14 @@ body { margin: 0; background: var(--bg); color: var(--ink); transition: backgrou
+   font: 15px/1.5 "Yu Gothic UI", "Meiryo UI", "Segoe UI", system-ui, sans-serif; }
+ .wrap { max-width: 640px; margin: 0 auto; padding: 12px 20px 28px; }
+ .topbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+-.tools { display: flex; gap: 6px; }
++.tools { display: flex; gap: 6px; align-items: center; }
++.rect-toggle { display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 10px; border: 1px solid var(--line);
++  border-radius: 8px; background: transparent; color: var(--ink); font-size: 12px; font-weight: 600; white-space: nowrap; }
++.rect-toggle .knob { position: relative; width: 24px; height: 14px; border-radius: 999px; background: var(--line); transition: background .15s; flex: none; }
++.rect-toggle .knob::after { content: ""; position: absolute; top: 2px; left: 2px; width: 10px; height: 10px; border-radius: 50%; background: var(--mute); transition: left .15s; }
++.rect-toggle.on { border-color: #22c55e; }
++.rect-toggle.on .knob { background: #22c55e; }
++.rect-toggle.on .knob::after { left: 12px; background: #fff; }
+ .flags { display: flex; gap: 6px; align-items: center; }
+ .home-pick { position: relative; }
+ .flag-btn { display: flex; align-items: center; gap: 3px; padding: 3px; border: 0; border-radius: 6px; background: transparent; color: var(--ink); }
+@@ -114,7 +121,6 @@ button { font: inherit; cursor: pointer; }
+   .prices { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
+   .prices .lbl { grid-column: 1 / -1; }
+ }
+-.ver-link { font-size: 11px; color: var(--mute); padding: 0 2px; min-height: 0; }
+ .dialog { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 20px; background: rgba(0,0,0,.45); }
+ .dialog[hidden] { display: none; }
+ .dlg-card { width: min(380px, 100%); background: var(--bg); color: var(--ink); border: 1px solid var(--line); border-radius: 16px; padding: 20px; box-shadow: 0 20px 50px rgba(0,0,0,.4); }
+diff --git a/test/core.test.mjs b/test/core.test.mjs
+index d9c01b2..3713978 100644
+--- a/test/core.test.mjs
++++ b/test/core.test.mjs
+@@ -163,3 +163,15 @@ test("ASEAN picker lists all 11 members with unique 3-letter codes", async () =>
+   assert.equal(f.findCountry("nope").code, "THA");
+   assert.match(f.flagSvg(f.JAPAN), /^<svg class="flag"/);
+ });
++
++test("start-with-Windows registry commands", () => {
++  const exe = c.exePathFrom("C:/Users/Me/Desktop/BuyeeSearch/", "C:\\Users\\Me\\Desktop\\BuyeeSearch\\BuyeeSearch.exe");
++  assert.equal(exe, "C:\\Users\\Me\\Desktop\\BuyeeSearch\\BuyeeSearch.exe");
++  assert.equal(c.exePathFrom("D:\\Tools", "Buyee 2.exe"), "D:\\Tools\\Buyee 2.exe");
++  assert.equal(c.runValue(exe), '"C:\\Users\\Me\\Desktop\\BuyeeSearch\\BuyeeSearch.exe" --path="C:\\Users\\Me\\Desktop\\BuyeeSearch"');
++  assert.equal(c.regAddCommand(exe), 'reg add "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run" /v BuyeeSearchBuilder /t REG_SZ /d "\\"C:\\Users\\Me\\Desktop\\BuyeeSearch\\BuyeeSearch.exe\\" --path=\\"C:\\Users\\Me\\Desktop\\BuyeeSearch\\"" /f');
++  assert.match(c.regDeleteCommand(), /^reg delete ".+\\Run" \/v BuyeeSearchBuilder \/f$/);
++  const out = '\r\nHKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\r\n    BuyeeSearchBuilder    REG_SZ    "C:\\Users\\Me\\Desktop\\BuyeeSearch\\BuyeeSearch.exe" --path="C:\\Users\\Me\\Desktop\\BuyeeSearch"\r\n\r\n';
++  assert.equal(c.parseRegQuery(out), exe);
++  assert.equal(c.parseRegQuery("ERROR: The system was unable to find the specified registry key or value."), null);
++});
+-- 
+2.43.0
+

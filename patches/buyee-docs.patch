@@ -1,0 +1,399 @@
+From a24376eb8dc17e7e40677d68b4891baa03b1c071 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 26 Nov 2026 10:04:09 +0700
+Subject: [PATCH] Docs: README, user guide, architecture and development guides
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01ES1LSd2JRsXms9FSepxi3e
+---
+ README.md            |  68 ++++++++++++-------------
+ docs/ARCHITECTURE.md | 115 +++++++++++++++++++++++++++++++++++++++++++
+ docs/DEVELOPMENT.md  |  79 +++++++++++++++++++++++++++++
+ docs/USER_GUIDE.md   |  81 ++++++++++++++++++++++++++++++
+ 4 files changed, 307 insertions(+), 36 deletions(-)
+ create mode 100644 docs/ARCHITECTURE.md
+ create mode 100644 docs/DEVELOPMENT.md
+ create mode 100644 docs/USER_GUIDE.md
+
+diff --git a/README.md b/README.md
+index 9263b3b..3656d49 100644
+--- a/README.md
++++ b/README.md
+@@ -1,49 +1,45 @@
+ # Buyee Search Builder
+ 
+-A small Windows app (about 20 MB, no install) that turns a product idea into a Japanese search query for [Buyee](https://buyee.jp).
++A small Windows app that turns a product idea into the Japanese search that finds it on [Buyee](https://buyee.jp), with Buyee's filters already set.
+ 
+-- Type in English → Japanese appears with **romaji** underneath (DeepL translation, offline romaji).
+-- Pick condition, format and filter from dropdowns; add your own presets and filters.
+-- Copy the query or open the search on Buyee directly.
+-- Updates itself: when a new version is released, the app shows **Update now**.
++Type **"surf fishing reel"**, get **投げ釣り リール** (*nagezuri rīru*), add 中古 and まとめ売り from the dropdowns, tick *Free delivery within Japan*, and open the search on Buyee in one click.
+ 
+-## Download and run
++- **English → seller Japanese.** DeepL is briefed like a sourcer ("give the keywords sellers use in listing titles"), so you get デジカメ, not デジタルカメラ.
++- **Romaji under every Japanese line**, generated offline.
++- **Your own presets and filters**, saved next to the app.
++- **Buyee's own filters**: item condition, options, and price range in ¥ or ฿.
++- **Portable and self-updating**: no install, and an *Update now* banner appears when a new version is released.
+ 
+-1. Open the latest release on this repository's **Releases** page and download `BuyeeSearch-win-x64.zip`.
+-2. Unzip anywhere (desktop, USB stick). Keep `BuyeeSearch.exe` and `resources.neu` together.
+-3. Double-click `BuyeeSearch.exe`. The first time, Windows may show *Windows protected your PC*: click **More info → Run anyway**.
++## Download
+ 
+-Your presets, filters and saved words live in the `.storage` folder next to the app. Copy the folder to take everything to another PC.
++1. Go to [**Releases**](../../releases/latest) and download `BuyeeSearch-win-x64.zip`.
++2. Unzip it anywhere (desktop, USB stick). Keep `BuyeeSearch.exe` and `resources.neu` together.
++3. Double-click `BuyeeSearch.exe`.
+ 
+-## One-time repository setup
++The first time, Windows may show *Windows protected your PC*. Click **More info → Run anyway**. This happens because the app isn't code-signed.
+ 
+-1. **Settings → Secrets and variables → Actions → New repository secret**: name `DEEPL_API_KEY`, value = your DeepL API key.
+-2. **Settings → Pages → Build and deployment → Source: GitHub Actions** (this hosts the update feed).
+-3. The repository must be **public** for the free update feed. Note: the DeepL key is built into the app, so anyone who downloads it can extract the key. Fine for a proof of concept; regenerate the key in DeepL if it's ever abused.
++**Requirements:** Windows 10 or 11 (64-bit) with Microsoft Edge WebView2, which both include by default, and an internet connection for translation and Buyee.
+ 
+-## How releases work
++## Documentation
+ 
+-- Every push to `main` runs the tests.
+-- When `version` in `package.json` is higher than the last release, GitHub Actions also builds the app, checks the DeepL key, publishes a Release with the zip, and updates the feed the app checks for updates.
++| Guide | For |
++|---|---|
++| [User guide](docs/USER_GUIDE.md) | Every part of the screen, tips, and troubleshooting |
++| [Architecture](docs/ARCHITECTURE.md) | How the app works inside: translation pipeline, Buyee filters, storage, updates |
++| [Development](docs/DEVELOPMENT.md) | Running, testing, changing and releasing the app |
++| [Changelog](CHANGELOG.md) | What changed in each version |
+ 
+-## How it's built
++## At a glance
+ 
+-| Part | What |
++| | |
+ |---|---|
+-| Window | [Neutralinojs](https://neutralino.js.org) 6.10 using Microsoft Edge WebView2 (built into Windows 10/11) |
+-| Translation | DeepL API, called through Windows' built-in `curl.exe` (WebView2 blocks direct calls to DeepL) |
+-| Romaji | [kuroshiro](https://github.com/hexenq/kuroshiro) + kuromoji dictionary, fully offline |
+-| Storage | Neutralino storage (`.storage` folder next to the .exe) |
+-| Updates | Neutralino updater reading `update.json` from GitHub Pages |
+-
+-```
+-resources/        the app (HTML, CSS, JS, romaji dictionary, default lists)
+-  js/core.js      pure logic, unit-tested
+-  js/platform.js  everything that touches Windows/Neutralino
+-  js/app.js       screen behaviour
+-  data/defaults.json  presets, conditions, formats, filters
+-scripts/          build helpers (adds key/version, packages release + update feed)
+-test/             unit tests (npm test)
+-```
+-
+-Develop in a browser: `npm run dev`, then open http://localhost:8765 (translation needs the desktop app).
++| App shell | [Neutralinojs](https://neutralino.js.org) 6.10 on Microsoft Edge WebView2 |
++| Translation | [DeepL API](https://developers.deepl.com) with custom instructions |
++| Romaji | [kuroshiro](https://github.com/hexenq/kuroshiro) + kuromoji dictionary (offline) |
++| Exchange rate | [open.er-api.com](https://www.exchangerate-api.com/docs/free) (free, daily) |
++| Releases | GitHub Actions → GitHub Releases + GitHub Pages update feed |
++| Size | about 20 MB (18 MB is the offline romaji dictionary) |
++
++## Status
++
++Personal proof of concept. The DeepL key is built into the released app, so anyone who downloads it can extract the key. See [Architecture → Security](docs/ARCHITECTURE.md#security).
+diff --git a/docs/ARCHITECTURE.md b/docs/ARCHITECTURE.md
+new file mode 100644
+index 0000000..65aa745
+--- /dev/null
++++ b/docs/ARCHITECTURE.md
+@@ -0,0 +1,115 @@
++# Architecture
++
++## Overview
++
++```
++┌─────────────────────────── BuyeeSearch.exe (Neutralino) ───────────────────────────┐
++│  WebView2 window  ──  resources.neu (HTML/CSS/JS, romaji dictionary, defaults)     │
++│                                                                                     │
++│  app.js ── screen behaviour                                                         │
++│    ├─ core.js ──── pure logic (query, Buyee URL, DeepL request/response, cleanup)   │
++│    ├─ romaji.js ── kuroshiro + kuromoji, offline                                    │
++│    └─ platform.js ─ Neutralino: storage, curl.exe, clipboard, open URL, updater     │
++└─────────────────────────────────────────────────────────────────────────────────────┘
++        │ curl.exe                    │ fetch                         │ fetch
++        ▼                             ▼                               ▼
++   DeepL API                  open.er-api.com               GitHub Pages update.json
++   (translation)              (JPY→THB rate)                (self-update feed)
++```
++
++Only `platform.js` knows about Neutralino. Everything else also runs in a normal browser (`npm run dev`), where storage falls back to `localStorage` and translation is disabled.
++
++## Files
++
++| Path | Role |
++|---|---|
++| `resources/index.html`, `styles.css` | Screen and the three themes (`data-theme` = `dark`, `paper`, `red`) |
++| `resources/js/app.js` | Wires the screen together |
++| `resources/js/core.js` | Pure, unit-tested logic |
++| `resources/js/platform.js` | Native features through Neutralino |
++| `resources/js/romaji.js` | Japanese → romaji |
++| `resources/data/defaults.json` | Default presets, conditions, formats, filters |
++| `resources/dict/` | kuromoji dictionary (18 MB) |
++| `resources/js/vendor/` | Neutralino client, kuroshiro, analyzer (pinned versions) |
++| `neutralino.config.json` | App id, window, allowed native APIs, build-time variables |
++| `scripts/` | Build, packaging and translation-check scripts |
++| `test/` | Unit tests and translation criteria |
++
++## Translation pipeline
++
++```
++English input
++  ├─ contains Japanese?        → use as typed
++  ├─ in saved words?           → use saved (no DeepL call)
++  └─ DeepL /v2/translate (source EN, target JA, context, custom_instructions)
++        ├─ HTTP 400/403 with instructions → retry once without them (and stop sending them this session)
++        ├─ cleanTranslation()  → drop trailing punctuation
++        ├─ searchClean()       → brackets/punctuation → spaces; 用/の/と between words → space
++        └─ still no Japanese?  → show "DeepL kept it in English", don't save
++           otherwise           → save to words, show
++```
++
++**Why curl.exe?** WebView2 enforces CORS, and DeepL's API doesn't allow calls from web pages. The app writes the JSON body to a temp file (so Japanese text never passes through the command line) and runs Windows' built-in `curl.exe` through `Neutralino.os.execCommand`.
++
++**Custom instructions** live in `DEEPL_INSTRUCTIONS` in `core.js` (DeepL allows up to 10, each up to 300 characters). They're the main lever for translation quality; see [Development → Tuning translations](DEVELOPMENT.md#tuning-translations).
++
++## Buyee search address
++
++The app reproduces how buyee.jp encodes its search filters (observed November 2026):
++
++```
++https://buyee.jp/item/search/query/<query>?<filters>&translationType=98
++```
++
++| Filter | Parameter | Value |
++|---|---|---|
++| Item condition | `item_status` | comma list: `1` Unused, `3` Close to unused, `4` No noticeable scratches, `5` Slight scratches, `6` Visible scratches, `7` Overall poor |
++| Newly posted | `new` | `1` |
++| Free delivery within Japan | `freeshipping` | `1` |
++| With pictures | `thumbnail` | `1` |
++| Buyee recommended | `goodSellers` | `1` |
++| Ending within 1 hour | `one_hour_to_finish` | `1` |
++| Official authentication | `isAppraisal` | `1` |
++| Buy It Now only | `buynow` | `1` |
++| Current price (¥) | `aucminprice`, `aucmaxprice` | integer yen |
++| Buyout price (¥) | `aucmin_bidorbuy_price`, `aucmax_bidorbuy_price` | integer yen |
++| Search as typed | `translationType` | `98` (Direct Search, no auto-translate) |
++
++If Buyee changes these names, update `BUYEE_CONDITIONS`, `BUYEE_OPTIONS` and `PRICE_PARAMS` in `core.js` and the matching test.
++
++## Storage
++
++Neutralino storage, kept in `.storage/` next to the exe (portable).
++
++| Key | Content |
++|---|---|
++| `words` | `{ normalisedEnglish: japanese }`, your saved translations |
++| `presets` | `[{ en, ja }]` |
++| `filters` | custom additional filters `[{ en, ja }]` |
++| `buyeeFilters` | `{ conditions, options, currency, prices }` |
++| `thbRate` | `{ rate, at, date }`, baht per yen, refreshed every 12 hours |
++| `theme` | `dark`, `paper` or `red` |
++
++## Updates
++
++1. On start, the app fetches `NL_UPDATE_URL` (`https://<owner>.github.io/<repo>/update.json`).
++2. If its `version` is newer than the running version, the green banner appears.
++3. **Update now** downloads `resources.neu` from the same site, replaces the local one, and restarts.
++
++Only `resources.neu` is updated. The exe itself changes only when the Neutralino version changes, which needs a fresh download from Releases. GitHub Pages is used because Neutralino's updater runs `fetch` inside the page, which needs CORS headers; GitHub Pages provides them, and release-asset downloads don't.
++
++## Build-time variables
++
++Set by `scripts/prepare-build.mjs` in CI and exposed to the page as `NL_*` globals:
++
++| Variable | Source |
++|---|---|
++| `NL_APPVERSION` | `package.json` version |
++| `NL_DEEPL_KEY` | `DEEPL_API_KEY` repository secret |
++| `NL_UPDATE_URL` | GitHub Pages address of this repository |
++
++## Security
++
++- **DeepL key:** built into `resources.neu`, which is a plain archive. Anyone with the release can extract it. This is accepted for a proof of concept. If it's abused, generate a new key in DeepL, update the `DEEPL_API_KEY` secret, and release a new version. A production version should send translations through a small server that holds the key.
++- **Native access** is limited by `nativeAllowList` in `neutralino.config.json` (storage, clipboard, temp files, `os.execCommand` for curl, `os.open` for links, updater file write).
++- **Text from outside** (DeepL output, stored data) is always inserted as text, never as HTML.
+diff --git a/docs/DEVELOPMENT.md b/docs/DEVELOPMENT.md
+new file mode 100644
+index 0000000..76237e6
+--- /dev/null
++++ b/docs/DEVELOPMENT.md
+@@ -0,0 +1,79 @@
++# Development
++
++## Setup
++
++Requires Node.js 22 and Python 3 (for the dev server).
++
++```bash
++npm install
++npm test          # unit tests, including romaji checks
++npm run dev       # serves resources/ at http://localhost:8765
++```
++
++In the browser, everything works except translation (that needs the desktop app's curl bridge). Storage uses `localStorage` there.
++
++## Running the desktop app locally
++
++```bash
++# one-time: put Neutralino 6.10.0 binaries in bin/
++curl -sSL -o nl.zip https://github.com/neutralinojs/neutralinojs/releases/download/v6.10.0/neutralinojs-v6.10.0.zip
++unzip -o nl.zip -d bin && rm nl.zip
++
++DEEPL_API_KEY=your-key:fx node scripts/prepare-build.mjs   # writes the key into neutralino.config.json
++npx neu run
++git checkout neutralino.config.json                          # never commit the key
++```
++
++## Tests
++
++| Command | What it checks |
++|---|---|
++| `npm test` | `test/core.test.mjs` (logic) and `test/romaji.test.mjs` (romaji output) |
++| `DEEPL_API_KEY=... node scripts/translation-check.mjs` | Runs `test/translation-criteria.json` through DeepL with and without instructions and prints a score table |
++
++### Tuning translations
++
++1. Add or change cases in `test/translation-criteria.json` (`en` plus a list of accepted answers; spaces are ignored).
++2. Change `DEEPL_INSTRUCTIONS` in `resources/js/core.js` (max 10, each 300 characters or fewer; a unit test enforces this).
++3. Open a pull request. The **translation** job posts both score tables to the run's **Summary** page.
++
++## Releasing
++
++Releases are automatic. `.github/workflows/release.yml` has three jobs:
++
++| Job | Runs on | Does |
++|---|---|---|
++| `test` | every push and pull request | `npm ci`, `npm test`, decides whether to release |
++| `translation` | every push and same-repo pull request | DeepL score report (fails only if DeepL can't be used at all) |
++| `release` | push to `main` when the `package.json` version has no tag yet | builds, checks the DeepL key, publishes the GitHub Release (`vX.Y.Z` + zip) and the GitHub Pages update feed |
++
++To ship a version:
++
++1. Bump `version` in `package.json` (and run `npm install --package-lock-only`).
++2. Add a section to `CHANGELOG.md`.
++3. Open a pull request, check the `test` and `translation` results, then merge.
++4. Installed apps show **Update now** within one start.
++
++Pushing to `main` without bumping the version runs the tests only.
++
++### Repository settings (one-time)
++
++- **Secret** `DEEPL_API_KEY`: Settings → Secrets and variables → Actions.
++- **Pages** source: Settings → Pages → Build and deployment → **GitHub Actions**.
++- The repository must stay **public** for the free Pages update feed.
++
++## Common changes
++
++| Change | Where |
++|---|---|
++| Default presets, conditions, formats, filters | `resources/data/defaults.json` (first item of each dropdown must have `"ja": ""`) |
++| Buyee filters | `BUYEE_CONDITIONS`, `BUYEE_OPTIONS`, `PRICE_PARAMS` in `core.js` |
++| Themes | `[data-theme=...]` blocks in `styles.css` and `THEMES` in `core.js` |
++| Allowed native APIs | `nativeAllowList` in `neutralino.config.json` |
++| Neutralino version | `cli.binaryVersion`/`clientVersion` in the config, `NEUTRALINO_VERSION` in the workflow, `@neutralinojs/lib` in `package.json`, then copy `node_modules/@neutralinojs/lib/dist/neutralino.js` to `resources/js/vendor/` |
++
++## Conventions
++
++- Logic goes in `core.js` with a unit test; only `platform.js` touches Neutralino.
++- Text from DeepL, storage or the network is inserted with `textContent`, never `innerHTML`.
++- Keep the release zip portable: no installers and no registry writes.
+diff --git a/docs/USER_GUIDE.md b/docs/USER_GUIDE.md
+new file mode 100644
+index 0000000..6236f11
+--- /dev/null
++++ b/docs/USER_GUIDE.md
+@@ -0,0 +1,81 @@
++# User guide
++
++The screen runs top to bottom in the order you build a search: product, then conditions, then Buyee's filters, then **Open on Buyee**.
++
++## Top-left icons
++
++| Icon | What it does |
++|---|---|
++| Coloured dot | Switches theme: **Dark → Paper white → Red**. The dot shows the colour of the *next* theme. Your choice is remembered. |
++| Globe | **Green dot:** online. **Red dot:** offline, so translation, the exchange rate and Buyee won't work. Checked every 30 seconds. |
++
++## 1. Product
++
++- **English box:** type the product. After a short pause (or when you press **Enter**), the Japanese appears underneath with romaji in grey.
++- **Typing Japanese directly** skips translation. Use this when you've found a keyword you like on Buyee.
++- **Japanese box:** you can edit the translation. When you change it, the app remembers your version for that English word from then on.
++- The small label on the right says where the Japanese came from:
++
++| Label | Meaning |
++|---|---|
++| DeepL | Freshly translated |
++| Saved word | From your saved words (no DeepL call) |
++| Preset | From a quick preset |
++| Typed in Japanese | You typed Japanese |
++| Edited | You changed the Japanese by hand |
++| DeepL kept it in English… | DeepL didn't know the word (often a brand). Type the Japanese if you know it. Nothing is saved. |
++
++### Quick presets
++
++- Click a preset to fill the product.
++- **+ Add current** saves the product you're on as a preset.
++- **Edit** shows a × on each preset; click a preset to remove it. Click **Done** to finish.
++
++## 2–4. Selling condition, format, additional filter
++
++These add Japanese words to the search:
++
++| Dropdown | Examples |
++|---|---|
++| Selling condition | 中古 (used), 稼働品 (running, for watches), ジャンク (junk), 美品 (excellent) |
++| Selling format | Any format, 1円 (¥1-start auction), まとめ売り (bulk lot), セット (set) |
++| Additional filter | 本体のみ (unit only), 箱付き (with box), 部品取り (for parts), plus your own |
++
++**+ Add custom filter:** type a filter in English or Japanese, check the Japanese and romaji, then click **Add filter**. It's added to the list and selected.
++
++## Your Japanese search query
++
++The finished query, with romaji underneath. **Copy Japanese query** copies it for pasting into Buyee's search bar. **Reset** clears the product and dropdowns.
++
++## 5. Buyee filters
++
++These are Buyee's own search settings. They're sent to Buyee when you click **Open on Buyee**; they're **not** part of the copied text.
++
++- **Item condition:** Unused item, Close to unused, No noticeable scratches or stains, Slight scratches or stains, Visible scratches or stains, Overall poor condition. Pick any number.
++- **Options:** Newly posted, Free delivery within Japan, With pictures, Buyee recommended, Ending within 1 hour, Official authentication, Buy It Now items only.
++- **Price range:** current price and buyout price, min and max. Choose **¥ JPY** or **฿ THB**. Baht are converted to yen with a daily exchange rate, shown under the prices.
++- **Clear** removes all Buyee filters. Your filters are remembered between sessions.
++
++## Open on Buyee
++
++The orange button at the bottom opens the search on Buyee (Yahoo! Auctions) in your browser, with all filters applied. It shows how many Buyee filters are on.
++
++## Your data
++
++Presets, custom filters, saved words, Buyee filters and theme are stored in the **`.storage`** folder next to `BuyeeSearch.exe`. Copy the whole folder to move everything to another PC or a USB stick.
++
++## Updates
++
++When a new version is released, a green banner appears at the top: **Update now**. Click it; the app downloads the update and restarts. Your data is kept.
++
++## Troubleshooting
++
++| Problem | Fix |
++|---|---|
++| *Windows protected your PC* | Click **More info → Run anyway**. Only the first time. |
++| Globe dot is red | Check your internet connection. Typed Japanese, presets and Copy still work offline. |
++| "DeepL rejected the API key" | The key in this build was changed or removed. A new release with the current key fixes it. |
++| "Your DeepL monthly character allowance is used up" | Wait for the monthly reset, or upgrade the DeepL plan. Saved words keep working. |
++| A translation is wrong | Fix the Japanese box by hand; the app remembers your version. |
++| Romaji says "unavailable" | `resources.neu` is missing or damaged. Unzip the release again. |
++| Prices in ฿ are ignored | No exchange rate yet (offline). Switch to ¥ JPY or connect to the internet. |
+-- 
+2.43.0
+

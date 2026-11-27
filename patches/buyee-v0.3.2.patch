@@ -1,0 +1,277 @@
+From 587b81abe1eb4ba83182415771dce23d40c5e573 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 26 Nov 2026 10:35:20 +0700
+Subject: [PATCH] ASEAN home-flag picker (0.3.2)
+
+Click the home flag to choose one of the 11 ASEAN members (flag + ISO
+3-letter code). Decorative for now; the choice is remembered.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01ES1LSd2JRsXms9FSepxi3e
+---
+ CHANGELOG.md          |  4 ++++
+ docs/ARCHITECTURE.md  |  3 +++
+ docs/USER_GUIDE.md    |  2 +-
+ package-lock.json     |  4 ++--
+ package.json          |  2 +-
+ resources/index.html  | 13 ++++++-------
+ resources/js/app.js   | 36 ++++++++++++++++++++++++++++++++++++
+ resources/js/flags.js | 43 +++++++++++++++++++++++++++++++++++++++++++
+ resources/styles.css  | 12 +++++++++++-
+ test/core.test.mjs    | 13 +++++++++++++
+ 10 files changed, 120 insertions(+), 12 deletions(-)
+ create mode 100644 resources/js/flags.js
+
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 4f9abad..9565e07 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -1,5 +1,9 @@
+ # Changelog
+ 
++## 0.3.2 — 2026-11-26
++
++- Click the home flag (top-right) to pick any of the 11 ASEAN member countries, shown with flag and 3-letter code (THA, BRN, KHM, IDN, LAO, MYS, MMR, PHL, SGP, TLS, VNM). For now it only changes the flag; the rest of the app is the same. Your choice is remembered.
++
+ ## 0.3.1 — 2026-11-26
+ 
+ Polish.
+diff --git a/docs/ARCHITECTURE.md b/docs/ARCHITECTURE.md
+index 65aa745..7089033 100644
+--- a/docs/ARCHITECTURE.md
++++ b/docs/ARCHITECTURE.md
+@@ -28,6 +28,7 @@ Only `platform.js` knows about Neutralino. Everything else also runs in a normal
+ | `resources/js/core.js` | Pure, unit-tested logic |
+ | `resources/js/platform.js` | Native features through Neutralino |
+ | `resources/js/romaji.js` | Japanese → romaji |
++| `resources/js/flags.js` | ASEAN and Japan flags (drawn SVG; Windows has no flag emojis) |
+ | `resources/data/defaults.json` | Default presets, conditions, formats, filters |
+ | `resources/dict/` | kuromoji dictionary (18 MB) |
+ | `resources/js/vendor/` | Neutralino client, kuroshiro, analyzer (pinned versions) |
+@@ -89,6 +90,8 @@ Neutralino storage, kept in `.storage/` next to the exe (portable).
+ | `buyeeFilters` | `{ conditions, options, currency, prices }` |
+ | `thbRate` | `{ rate, at, date }`, baht per yen, refreshed every 12 hours |
+ | `theme` | `dark`, `paper` or `red` |
++| `pinned` | keep-on-top on/off |
++| `homeCountry` | 3-letter code of the home flag, e.g. `THA` |
+ 
+ ## Updates
+ 
+diff --git a/docs/USER_GUIDE.md b/docs/USER_GUIDE.md
+index b7eb1a1..25ef81b 100644
+--- a/docs/USER_GUIDE.md
++++ b/docs/USER_GUIDE.md
+@@ -10,7 +10,7 @@ The screen runs top to bottom in the order you build a search: product, then con
+ | Globe | **Green dot:** online. **Red dot:** offline, so translation, the exchange rate and Buyee won't work. Checked every 30 seconds. |
+ | Pin | **Keep on top:** the window stays above other windows (handy next to your browser). Click again to turn off. Remembered. |
+ 
+-The flags top-right (🇹🇭 → 🇯🇵) are decoration.
++The flags top-right show your home country and Japan. Click the home flag to choose any ASEAN member country; for now this only changes the flag.
+ 
+ **Tip:** to start the app from the taskbar, run it once, right-click its taskbar icon and choose **Pin to taskbar**.
+ 
+diff --git a/package-lock.json b/package-lock.json
+index e546567..739bf24 100644
+--- a/package-lock.json
++++ b/package-lock.json
+@@ -1,12 +1,12 @@
+ {
+   "name": "buyee-search-builder",
+-  "version": "0.3.1",
++  "version": "0.3.2",
+   "lockfileVersion": 3,
+   "requires": true,
+   "packages": {
+     "": {
+       "name": "buyee-search-builder",
+-      "version": "0.3.1",
++      "version": "0.3.2",
+       "dependencies": {
+         "@neutralinojs/lib": "6.10.0",
+         "kuroshiro": "1.2.1",
+diff --git a/package.json b/package.json
+index c24b3c9..457d195 100644
+--- a/package.json
++++ b/package.json
+@@ -1,6 +1,6 @@
+ {
+   "name": "buyee-search-builder",
+-  "version": "0.3.1",
++  "version": "0.3.2",
+   "private": true,
+   "description": "Small Windows app that builds Japanese search queries for Buyee, with DeepL translation and offline romaji.",
+   "type": "module",
+diff --git a/resources/index.html b/resources/index.html
+index 69ef436..f775a7f 100644
+--- a/resources/index.html
++++ b/resources/index.html
+@@ -31,13 +31,12 @@
+         </svg>
+       </button>
+     </div>
+-    <div class="flags" aria-label="Thailand to Japan">
+-      <svg class="flag" viewBox="0 0 30 20" role="img" aria-label="Thailand">
+-        <rect width="30" height="20" fill="#A51931"/><rect y="3.33" width="30" height="13.34" fill="#F4F5F8"/><rect y="6.67" width="30" height="6.66" fill="#2D2A4A"/>
+-      </svg>
+-      <svg class="flag" viewBox="0 0 30 20" role="img" aria-label="Japan">
+-        <rect width="30" height="20" fill="#FFFFFF"/><circle cx="15" cy="10" r="6" fill="#BC002D"/>
+-      </svg>
++    <div class="flags">
++      <div class="home-pick">
++        <button id="homeBtn" class="flag-btn" type="button" aria-haspopup="listbox" aria-expanded="false" title="Home country"></button>
++        <ul id="homeList" class="home-list" role="listbox" aria-label="Home country" hidden></ul>
++      </div>
++      <span id="jpFlag"></span>
+     </div>
+   </div>
+ 
+diff --git a/resources/js/app.js b/resources/js/app.js
+index 2d39dc7..241b112 100644
+--- a/resources/js/app.js
++++ b/resources/js/app.js
+@@ -3,6 +3,7 @@ import {
+   addItem, removeItem, seedWords, BUYEE_CONDITIONS, BUYEE_OPTIONS, thbToJpy, nextTheme, THEMES
+ } from "./core.js";
+ import { romaji, initRomaji } from "./romaji.js";
++import { ASEAN, JAPAN, flagSvg, findCountry } from "./flags.js";
+ import {
+   isDesktop, initPlatform, appVersion, load, save, translateWithDeepL,
+   hasDeepLKey, copyText, openUrl, checkForUpdate, installUpdate, setAlwaysOnTop
+@@ -332,6 +333,41 @@ async function main() {
+   // theme and internet indicator
+   let theme = applyTheme(await load("theme", "dark"));
+   $("themeBtn").addEventListener("click", () => { theme = applyTheme(nextTheme(theme)); save("theme", theme); });
++  // home-country flag picker (ASEAN). Decorative: only the flag changes.
++  let home = findCountry(await load("homeCountry", "THA"));
++  const list = $("homeList");
++  $("jpFlag").innerHTML = flagSvg(JAPAN);
++  const showHome = () => {
++    $("homeBtn").innerHTML = flagSvg(home);
++    $("homeBtn").title = `Home: ${home.name}`;
++    list.innerHTML = ASEAN.map((c) => `<li role="option" tabindex="-1" data-code="${c.code}" aria-selected="${c.code === home.code}" title="${c.name}">${flagSvg(c)}<span>${c.code}</span></li>`).join("");
++  };
++  const closeList = () => { list.hidden = true; $("homeBtn").setAttribute("aria-expanded", "false"); };
++  showHome();
++  $("homeBtn").addEventListener("click", (e) => {
++    e.stopPropagation();
++    list.hidden = !list.hidden;
++    $("homeBtn").setAttribute("aria-expanded", String(!list.hidden));
++    if (!list.hidden) list.querySelector('[aria-selected="true"]')?.focus();
++  });
++  list.addEventListener("click", (e) => {
++    const li = e.target.closest("li");
++    if (!li) return;
++    home = findCountry(li.dataset.code);
++    save("homeCountry", home.code);
++    showHome();
++    closeList();
++  });
++  list.addEventListener("keydown", (e) => {
++    const items = [...list.querySelectorAll("li")];
++    const i = items.indexOf(document.activeElement);
++    if (e.key === "ArrowDown") { e.preventDefault(); items[Math.min(i + 1, items.length - 1)].focus(); }
++    if (e.key === "ArrowUp") { e.preventDefault(); items[Math.max(i - 1, 0)].focus(); }
++    if (e.key === "Enter" && i >= 0) items[i].click();
++  });
++  document.addEventListener("click", (e) => { if (!e.target.closest(".home-pick")) closeList(); });
++  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeList(); });
++
+   let pinned = await load("pinned", false);
+   const showPin = () => {
+     $("pinBtn").classList.toggle("on", pinned);
+diff --git a/resources/js/flags.js b/resources/js/flags.js
+new file mode 100644
+index 0000000..b660b6c
+--- /dev/null
++++ b/resources/js/flags.js
+@@ -0,0 +1,43 @@
++// ASEAN member flags (simplified SVG, 30x20) for the home-country picker.
++// Decorative for now: choosing a country changes only the flag shown.
++// Windows doesn't render flag emojis, so these are drawn.
++
++function star(cx, cy, r, fill) {
++  const pts = [];
++  for (let i = 0; i < 10; i++) {
++    const a = -Math.PI / 2 + (i * Math.PI) / 5;
++    const rr = i % 2 ? r * 0.4 : r;
++    pts.push(`${(cx + rr * Math.cos(a)).toFixed(2)},${(cy + rr * Math.sin(a)).toFixed(2)}`);
++  }
++  return `<polygon points="${pts.join(" ")}" fill="${fill}"/>`;
++}
++
++const stripes = (colors) => {
++  const h = 20 / colors.length;
++  return colors.map((c, i) => `<rect y="${(i * h).toFixed(3)}" width="30" height="${(h + 0.05).toFixed(3)}" fill="${c}"/>`).join("");
++};
++
++// Order: alphabetical by English name; Thailand first as the default home.
++export const ASEAN = [
++  { code: "THA", name: "Thailand", svg: stripes(["#A51931", "#F4F5F8", "#2D2A4A", "#2D2A4A", "#F4F5F8", "#A51931"]) },
++  { code: "BRN", name: "Brunei", svg: `<rect width="30" height="20" fill="#F7E017"/><polygon points="0,4 30,13 30,17 0,8" fill="#FFFFFF"/><polygon points="0,8 30,17 30,20 0,11" fill="#000000"/><circle cx="15" cy="10" r="3.2" fill="#CF1126"/>` },
++  { code: "KHM", name: "Cambodia", svg: `${stripes(["#032EA1", "#E00025", "#E00025", "#032EA1"])}<rect x="10" y="8" width="10" height="5" fill="#FFFFFF"/><rect x="11" y="6.3" width="2" height="2" fill="#FFFFFF"/><rect x="14" y="5.2" width="2" height="3" fill="#FFFFFF"/><rect x="17" y="6.3" width="2" height="2" fill="#FFFFFF"/>` },
++  { code: "IDN", name: "Indonesia", svg: stripes(["#CE1126", "#FFFFFF"]) },
++  { code: "LAO", name: "Laos", svg: `${stripes(["#CE1126", "#002868", "#002868", "#CE1126"])}<circle cx="15" cy="10" r="4" fill="#FFFFFF"/>` },
++  { code: "MYS", name: "Malaysia", svg: `${stripes(["#CC0001", "#FFFFFF", "#CC0001", "#FFFFFF", "#CC0001", "#FFFFFF", "#CC0001", "#FFFFFF", "#CC0001", "#FFFFFF", "#CC0001", "#FFFFFF", "#CC0001", "#FFFFFF"])}<rect width="15" height="11.43" fill="#010066"/><circle cx="5.6" cy="5.7" r="3.6" fill="#FFCC00"/><circle cx="6.6" cy="5.7" r="3" fill="#010066"/>${star(11, 5.7, 2.6, "#FFCC00")}` },
++  { code: "MMR", name: "Myanmar", svg: `${stripes(["#FECB00", "#34B233", "#EA2839"])}${star(15, 10.6, 6.4, "#FFFFFF")}` },
++  { code: "PHL", name: "Philippines", svg: `${stripes(["#0038A8", "#CE1126"])}<polygon points="0,0 17.3,10 0,20" fill="#FFFFFF"/><circle cx="6" cy="10" r="2.4" fill="#FCD116"/>${star(1.8, 2.6, 1.1, "#FCD116")}${star(1.8, 17.4, 1.1, "#FCD116")}${star(14.2, 10, 1.1, "#FCD116")}` },
++  { code: "SGP", name: "Singapore", svg: `${stripes(["#EF3340", "#FFFFFF"])}<circle cx="6.2" cy="5" r="3.2" fill="#FFFFFF"/><circle cx="7.4" cy="5" r="3" fill="#EF3340"/>${star(9.2, 3.2, 0.8, "#FFFFFF")}${star(11.4, 4.2, 0.8, "#FFFFFF")}${star(11, 6.4, 0.8, "#FFFFFF")}${star(8.5, 6.5, 0.8, "#FFFFFF")}${star(7.8, 4.6, 0.8, "#FFFFFF")}` },
++  { code: "TLS", name: "Timor-Leste", svg: `<rect width="30" height="20" fill="#DC241F"/><polygon points="0,0 15,10 0,20" fill="#FFC726"/><polygon points="0,0 10,10 0,20" fill="#000000"/>${star(3.6, 10, 2.6, "#FFFFFF")}` },
++  { code: "VNM", name: "Vietnam", svg: `<rect width="30" height="20" fill="#DA251D"/>${star(15, 10.4, 6, "#FFFF00")}` }
++];
++
++export const JAPAN = { code: "JPN", name: "Japan", svg: `<rect width="30" height="20" fill="#FFFFFF"/><circle cx="15" cy="10" r="6" fill="#BC002D"/>` };
++
++export function flagSvg(country) {
++  return `<svg class="flag" viewBox="0 0 30 20" role="img" aria-label="${country.name}">${country.svg}</svg>`;
++}
++
++export function findCountry(code) {
++  return ASEAN.find((c) => c.code === code) || ASEAN[0];
++}
+diff --git a/resources/styles.css b/resources/styles.css
+index 5c6dd44..7ba73ad 100644
+--- a/resources/styles.css
++++ b/resources/styles.css
+@@ -21,7 +21,17 @@ body { margin: 0; background: var(--bg); color: var(--ink); transition: backgrou
+ .wrap { max-width: 640px; margin: 0 auto; padding: 12px 20px 28px; }
+ .topbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+ .tools { display: flex; gap: 6px; }
+-.flags { display: flex; gap: 6px; }
++.flags { display: flex; gap: 6px; align-items: center; }
++.home-pick { position: relative; }
++.flag-btn { display: flex; align-items: center; gap: 3px; padding: 3px; border: 0; border-radius: 6px; background: transparent; color: var(--ink); }
++.flag-btn::after { content: "▾"; font-size: 10px; color: var(--mute); }
++.flag-btn:hover { background: var(--sel); }
++.home-list { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; margin: 0; padding: 4px; list-style: none;
++  background: var(--bg); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 10px 28px rgba(0,0,0,.3); min-width: 112px; }
++.home-list[hidden] { display: none; }
++.home-list li { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 6px; cursor: pointer; font-size: 13px; font-weight: 600; letter-spacing: .04em; }
++.home-list li:hover, .home-list li:focus { background: var(--sel); outline: none; }
++.home-list li[aria-selected="true"] { background: var(--sel); }
+ .flag { width: 27px; height: 18px; border-radius: 3px; box-shadow: 0 0 0 1px rgba(0,0,0,.18); display: block; }
+ #pinBtn.on { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+ .icon-btn { position: relative; width: 32px; height: 32px; display: inline-grid; place-items: center;
+diff --git a/test/core.test.mjs b/test/core.test.mjs
+index 7a37d26..d9c01b2 100644
+--- a/test/core.test.mjs
++++ b/test/core.test.mjs
+@@ -150,3 +150,16 @@ test("defaults: every select starts with an empty 'any' option", () => {
+   for (const k of ["conditions", "formats", "filters"]) assert.equal(defaults[k][0].ja, "");
+   assert.equal(defaults.formats[0].en, "Any format");
+ });
++
++test("ASEAN picker lists all 11 members with unique 3-letter codes", async () => {
++  globalThis.window = globalThis.window || {};
++  const f = await import("../resources/js/flags.js");
++  assert.equal(f.ASEAN.length, 11);
++  assert.equal(f.ASEAN[0].code, "THA");
++  const codes = f.ASEAN.map((c) => c.code);
++  assert.equal(new Set(codes).size, 11);
++  for (const c of codes) assert.match(c, /^[A-Z]{3}$/);
++  assert.ok(codes.includes("TLS"));
++  assert.equal(f.findCountry("nope").code, "THA");
++  assert.match(f.flagSvg(f.JAPAN), /^<svg class="flag"/);
++});
+-- 
+2.43.0
+

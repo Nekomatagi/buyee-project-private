@@ -1,0 +1,412 @@
+From 2fdf820a938d8e31b4efe8e324fb3f21d6d62192 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 26 Nov 2026 08:56:49 +0700
+Subject: [PATCH] Translate like a sourcer: DeepL instructions, search-word
+ cleanup (0.2.0)
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- Send DeepL custom instructions ('I am sourcing second-hand goods...'),
+  falling back to plain translation if the plan refuses them.
+- Clean translations into search words (drop 用/の, brackets, punctuation).
+- Don't save translations that DeepL left in English; purge ones saved by 0.1.0.
+- New CI job runs test/translation-criteria.json through DeepL and posts the
+  score to the run Summary.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01ES1LSd2JRsXms9FSepxi3e
+---
+ .github/workflows/release.yml  | 17 ++++++++++-
+ CHANGELOG.md                   | 10 +++++++
+ package-lock.json              |  4 +--
+ package.json                   |  2 +-
+ resources/js/app.js            | 14 +++++++--
+ resources/js/core.js           | 42 ++++++++++++++++++++++++---
+ resources/js/platform.js       | 29 ++++++++++++++-----
+ scripts/translation-check.mjs  | 52 ++++++++++++++++++++++++++++++++++
+ test/core.test.mjs             | 29 ++++++++++++++++++-
+ test/translation-criteria.json | 15 ++++++++++
+ 10 files changed, 195 insertions(+), 19 deletions(-)
+ create mode 100644 scripts/translation-check.mjs
+ create mode 100644 test/translation-criteria.json
+
+diff --git a/.github/workflows/release.yml b/.github/workflows/release.yml
+index 4e50646..e6d9559 100644
+--- a/.github/workflows/release.yml
++++ b/.github/workflows/release.yml
+@@ -52,8 +52,23 @@ jobs:
+             echo "Version $VERSION already released (or not on main): tests only."
+           fi
+ 
+-  release:
++  translation:
++    # Runs your translation test list through DeepL and shows the score on the run's Summary page.
+     needs: test
++    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
++    runs-on: ubuntu-latest
++    steps:
++      - uses: actions/checkout@v4
++      - uses: actions/setup-node@v4
++        with:
++          node-version: 22
++      - name: Translation check
++        env:
++          DEEPL_API_KEY: ${{ secrets.DEEPL_API_KEY }}
++        run: node scripts/translation-check.mjs
++
++  release:
++    needs: [test, translation]
+     if: needs.test.outputs.release == 'true'
+     runs-on: ubuntu-latest
+     environment:
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 150386f..ccf7474 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -1,5 +1,15 @@
+ # Changelog
+ 
++## 0.2.0 — 2026-11-26
++
++Better translations for sourcing.
++
++- DeepL now gets instructions, the way you'd brief a person: "I'm sourcing second-hand goods; give the keywords sellers use in listing titles" (short forms like デジカメ, brand names in katakana, no sentences).
++- Translations are cleaned into search words: 用, の, brackets and punctuation are removed.
++- If DeepL leaves a word in English (e.g. an unknown brand), the app says so and doesn't save it. Bad entries saved by 0.1.0 are removed on first start.
++- If DeepL refuses the instructions (plan limits), the app falls back to plain translation automatically.
++- Every build now runs a translation test list (test/translation-criteria.json) through DeepL and shows the score on the GitHub run's Summary page.
++
+ ## 0.1.0 — 2026-11-26
+ 
+ First version.
+diff --git a/package-lock.json b/package-lock.json
+index 2af4824..b6ac6c9 100644
+--- a/package-lock.json
++++ b/package-lock.json
+@@ -1,12 +1,12 @@
+ {
+   "name": "buyee-search-builder",
+-  "version": "0.1.0",
++  "version": "0.2.0",
+   "lockfileVersion": 3,
+   "requires": true,
+   "packages": {
+     "": {
+       "name": "buyee-search-builder",
+-      "version": "0.1.0",
++      "version": "0.2.0",
+       "dependencies": {
+         "@neutralinojs/lib": "6.10.0",
+         "kuroshiro": "1.2.1",
+diff --git a/package.json b/package.json
+index e60bc5c..ea98ea7 100644
+--- a/package.json
++++ b/package.json
+@@ -1,6 +1,6 @@
+ {
+   "name": "buyee-search-builder",
+-  "version": "0.1.0",
++  "version": "0.2.0",
+   "private": true,
+   "description": "Small Windows app that builds Japanese search queries for Buyee, with DeepL translation and offline romaji.",
+   "type": "module",
+diff --git a/resources/js/app.js b/resources/js/app.js
+index ce2f9e6..40d33bf 100644
+--- a/resources/js/app.js
++++ b/resources/js/app.js
+@@ -1,5 +1,5 @@
+ import {
+-  hasJapanese, buildQuery, buyeeUrl, lookupWord, rememberWord,
++  hasJapanese, isUntranslated, buildQuery, buyeeUrl, lookupWord, rememberWord,
+   addItem, removeItem, seedWords
+ } from "./core.js";
+ import { romaji, initRomaji } from "./romaji.js";
+@@ -28,6 +28,10 @@ async function toJapanese(text) {
+   if (cached) return { ja: cached, source: "Saved word" };
+   if (!hasDeepLKey()) throw new Error(isDesktop ? "This build has no DeepL key." : "Translation works in the desktop app.");
+   const ja = await translateWithDeepL(t);
++  if (isUntranslated(t, ja)) {
++    // Not saved: next time DeepL gets another chance, or you type the Japanese.
++    return { ja, source: "DeepL kept it in English. Type the Japanese if you know it.", warn: true };
++  }
+   state.words = rememberWord(state.words, t, ja);
+   save("words", state.words);
+   return { ja, source: "DeepL" };
+@@ -42,9 +46,10 @@ function liveTranslator({ input, output, srcEl, romajiEl, onChange }) {
+     if (!text.trim()) { output.value = ""; srcEl.textContent = ""; await showRomaji(); return onChange(); }
+     srcEl.className = "src"; srcEl.textContent = "Translating…";
+     try {
+-      const { ja, source } = await toJapanese(text);
++      const { ja, source, warn } = await toJapanese(text);
+       if (mine !== seq) return;
+       output.value = ja;
++      srcEl.className = warn ? "src err" : "src";
+       srcEl.textContent = source;
+     } catch (e) {
+       if (mine !== seq) return;
+@@ -127,7 +132,10 @@ function flash(text) {
+ async function main() {
+   await initPlatform();
+   state.defaults = await (await fetch("data/defaults.json")).json();
+-  state.words = { ...seedWords(state.defaults), ...(await load("words", {})) };
++  // Drop saved "translations" that are still English (saved by v0.1.0).
++  const saved = Object.fromEntries(Object.entries(await load("words", {})).filter(([, ja]) => hasJapanese(ja)));
++  state.words = { ...seedWords(state.defaults), ...saved };
++  save("words", saved);
+   state.presets = await load("presets", state.defaults.presets);
+   state.filters = await load("filters", []);
+ 
+diff --git a/resources/js/core.js b/resources/js/core.js
+index d710cd4..b7aacbd 100644
+--- a/resources/js/core.js
++++ b/resources/js/core.js
+@@ -48,12 +48,43 @@ export const DEEPL_CONTEXT =
+   "Search keywords for a Japanese second-hand marketplace such as Yahoo! Auctions or Mercari. " +
+   "Use the short product names and condition words Japanese sellers write in listing titles.";
+ 
+-export function deeplBody(text) {
+-  return JSON.stringify({
++// Instructions, the way you'd brief a person ("I'm sourcing second-hand goods").
++// DeepL allows up to 10, each up to 300 characters.
++export const DEEPL_INSTRUCTIONS = [
++  "I am sourcing second-hand goods in Japan. Translate the text into the search keywords Japanese sellers write in Yahoo! Auctions and Mercari listing titles, not into a sentence.",
++  "Prefer the short everyday forms sellers use, for example デジカメ for digital camera, 投げ竿 for surf fishing rod, 投げ釣り リール for surf fishing reel.",
++  "Write brand and model names in the katakana Japanese sellers use (シマノ, ダイワ, セイコー, オシアコンクエスト). Keep model numbers and letters like SP, LL, 3DS as they are.",
++  "Separate keywords with a single space. Do not add particles such as の or 用, brackets, or punctuation."
++];
++
++export const MAX_INSTRUCTIONS = 10;
++export const MAX_INSTRUCTION_LENGTH = 300;
++
++export function deeplBody(text, { instructions = true } = {}) {
++  const body = {
+     text: [String(text)],
++    source_lang: "EN",
+     target_lang: "JA",
+     context: DEEPL_CONTEXT
+-  });
++  };
++  if (instructions) body.custom_instructions = DEEPL_INSTRUCTIONS;
++  return JSON.stringify(body);
++}
++
++// Turn a translated phrase into space-separated search words:
++// "セイコーの自動巻き腕時計（ジャンク品）" -> "セイコー 自動巻き腕時計 ジャンク品"
++const WORD = "[\\u30a0-\\u30ff\\u3400-\\u9fffA-Za-z0-9ー]";
++export function searchClean(text) {
++  return String(text || "")
++    .replace(/[（）()「」『』【】［］\[\]、。・,.!?！？:：;；"“”]/g, " ")
++    .replace(new RegExp(`(${WORD})[のと用](?=${WORD})`, "gu"), "$1 ")
++    .replace(/\s+/g, " ")
++    .trim();
++}
++
++// DeepL returns the input unchanged when it can't translate (e.g. unknown brand names).
++export function isUntranslated(source, result) {
++  return !hasJapanese(result);
+ }
+ 
+ // Command line for Windows' built-in curl.exe. The body goes in a UTF-8 file so
+@@ -83,12 +114,15 @@ export function parseCurlOutput(stdOut) {
+     return { text: t.text.trim(), detected: t.detected_source_language || "" };
+   }
+   const reasons = {
++    400: "DeepL didn't accept the request.",
+     403: "DeepL rejected the API key.",
+     429: "Too many requests to DeepL. Wait a moment and try again.",
+     456: "Your DeepL monthly character allowance is used up.",
+     0: "Could not reach DeepL. Check the internet connection."
+   };
+-  throw new Error(reasons[status] || `DeepL error (HTTP ${status || "none"}).`);
++  const err = new Error(reasons[status] || `DeepL error (HTTP ${status || "none"}).`);
++  err.status = status;
++  throw err;
+ }
+ 
+ // Clean DeepL output for search use: drop trailing sentence punctuation.
+diff --git a/resources/js/platform.js b/resources/js/platform.js
+index 011d341..37f2315 100644
+--- a/resources/js/platform.js
++++ b/resources/js/platform.js
+@@ -2,7 +2,7 @@
+ // runs in a plain browser for development (storage falls back to localStorage,
+ // translation reports that it needs the desktop app).
+ 
+-import { curlCommand, deeplBody, parseCurlOutput, cleanTranslation, isNewer } from "./core.js";
++import { curlCommand, deeplBody, parseCurlOutput, cleanTranslation, searchClean, isNewer } from "./core.js";
+ 
+ export const isDesktop = typeof window.Neutralino !== "undefined" && typeof window.NL_PORT !== "undefined";
+ 
+@@ -40,24 +40,39 @@ export function hasDeepLKey() {
+   return Boolean(globalVar("DEEPL_KEY"));
+ }
+ 
+-export async function translateWithDeepL(text) {
+-  if (!isDesktop) throw new Error("Translation works in the desktop app.");
++// Instructions are used unless DeepL refuses them (e.g. not on this plan);
++// after one refusal the app stops sending them for the rest of the session.
++let useInstructions = true;
++
++async function callDeepL(text, instructions) {
+   const key = globalVar("DEEPL_KEY");
+-  if (!key) throw new Error("This build has no DeepL key.");
+   const tmp = await Neutralino.os.getPath("temp");
+   const windows = window.NL_OS === "Windows";
+   const bodyFile = `${tmp}${windows ? "\\" : "/"}buyee-deepl-${Date.now()}.json`;
+-  await Neutralino.filesystem.writeFile(bodyFile, deeplBody(text));
++  await Neutralino.filesystem.writeFile(bodyFile, deeplBody(text, { instructions }));
+   try {
+     const r = await Neutralino.os.execCommand(curlCommand({ key, bodyFile, windows }));
+     if (r.exitCode !== 0 && !r.stdOut) throw new Error(r.stdErr.trim() || "Could not reach DeepL.");
+-    const { text: ja } = parseCurlOutput(r.stdOut);
+-    return cleanTranslation(ja);
++    return parseCurlOutput(r.stdOut).text;
+   } finally {
+     Neutralino.filesystem.remove(bodyFile).catch(() => {});
+   }
+ }
+ 
++export async function translateWithDeepL(text) {
++  if (!isDesktop) throw new Error("Translation works in the desktop app.");
++  if (!globalVar("DEEPL_KEY")) throw new Error("This build has no DeepL key.");
++  let ja;
++  try {
++    ja = await callDeepL(text, useInstructions);
++  } catch (e) {
++    if (!useInstructions || ![400, 403].includes(e.status)) throw e;
++    useInstructions = false;
++    ja = await callDeepL(text, false);
++  }
++  return searchClean(cleanTranslation(ja));
++}
++
+ // ---- clipboard and links
+ export async function copyText(text) {
+   if (isDesktop) return Neutralino.clipboard.writeText(text);
+diff --git a/scripts/translation-check.mjs b/scripts/translation-check.mjs
+new file mode 100644
+index 0000000..f8a8a9d
+--- /dev/null
++++ b/scripts/translation-check.mjs
+@@ -0,0 +1,52 @@
++// Runs test/translation-criteria.json through DeepL exactly the way the app does,
++// with and without the custom instructions, and prints a score table.
++// Fails only if DeepL can't be used at all; the score itself is a report.
++//   DEEPL_API_KEY=... node scripts/translation-check.mjs
++import fs from "node:fs";
++import { deeplEndpoint, deeplBody, cleanTranslation, searchClean } from "../resources/js/core.js";
++
++const key = (process.env.DEEPL_API_KEY || "").trim();
++if (!key) { console.error("DEEPL_API_KEY is not set."); process.exit(1); }
++
++const { cases } = JSON.parse(fs.readFileSync(new URL("../test/translation-criteria.json", import.meta.url), "utf8"));
++const squash = (s) => s.replace(/\s+/g, "");
++
++async function translate(text, instructions) {
++  const r = await fetch(deeplEndpoint(key), {
++    method: "POST",
++    headers: { Authorization: "DeepL-Auth-Key " + key, "Content-Type": "application/json" },
++    body: deeplBody(text, { instructions })
++  });
++  const body = await r.text();
++  if (!r.ok) return { error: `HTTP ${r.status}: ${body.slice(0, 200)}` };
++  const raw = JSON.parse(body).translations[0].text;
++  return { raw, clean: searchClean(cleanTranslation(raw)) };
++}
++
++const modes = [["With instructions", true], ["Without instructions", false]];
++const results = {};
++for (const [label, on] of modes) {
++  results[label] = [];
++  for (const c of cases) {
++    const t = await translate(c.en, on);
++    const pass = !t.error && c.accept.some((a) => squash(a) === squash(t.clean));
++    results[label].push({ ...c, ...t, pass });
++  }
++}
++
++const lines = ["## Translation check", ""];
++for (const [label] of modes) {
++  const rows = results[label];
++  const score = rows.filter((r) => r.pass).length;
++  lines.push(`### ${label}: ${score}/${rows.length}`, "", "| English | App output | Raw DeepL | Pass | Wanted |", "|---|---|---|---|---|");
++  for (const r of rows) lines.push(`| ${r.en} | ${r.error ? "—" : r.clean} | ${r.error || r.raw} | ${r.pass ? "✅" : "❌"} | ${r.accept[0]} |`);
++  lines.push("");
++}
++const report = lines.join("\n");
++console.log(report);
++if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, report + "\n");
++
++const withErrors = results["With instructions"].filter((r) => r.error);
++const withoutErrors = results["Without instructions"].filter((r) => r.error);
++if (withoutErrors.length) { console.error("DeepL failed even without instructions:", withoutErrors[0].error); process.exit(1); }
++if (withErrors.length) console.warn("::warning::DeepL refused custom instructions: " + withErrors[0].error + " — the app will fall back to plain translation.");
+diff --git a/test/core.test.mjs b/test/core.test.mjs
+index 55882b8..303518f 100644
+--- a/test/core.test.mjs
++++ b/test/core.test.mjs
+@@ -33,11 +33,38 @@ test("deeplEndpoint picks free vs pro host", () => {
+   assert.match(c.deeplEndpoint("abc"), /\/\/api\.deepl/);
+ });
+ 
+-test("deeplBody targets Japanese with context", () => {
++test("deeplBody targets Japanese with context and instructions", () => {
+   const b = JSON.parse(c.deeplBody("fishing reel"));
+   assert.deepEqual(b.text, ["fishing reel"]);
+   assert.equal(b.target_lang, "JA");
++  assert.equal(b.source_lang, "EN");
+   assert.ok(b.context.length > 20);
++  assert.deepEqual(b.custom_instructions, c.DEEPL_INSTRUCTIONS);
++  assert.equal(JSON.parse(c.deeplBody("x", { instructions: false })).custom_instructions, undefined);
++});
++
++test("instructions stay within DeepL limits", () => {
++  assert.ok(c.DEEPL_INSTRUCTIONS.length <= c.MAX_INSTRUCTIONS);
++  for (const i of c.DEEPL_INSTRUCTIONS) assert.ok(i.length <= c.MAX_INSTRUCTION_LENGTH, i);
++});
++
++test("searchClean turns phrases into search words", () => {
++  assert.equal(c.searchClean("サーフフィッシング用リール"), "サーフフィッシング リール");
++  assert.equal(c.searchClean("セイコーの自動巻き腕時計（ジャンク品）"), "セイコー 自動巻き腕時計 ジャンク品");
++  assert.equal(c.searchClean("カセットプレーヤー。"), "カセットプレーヤー");
++  assert.equal(c.searchClean("本体のみ"), "本体のみ");
++  assert.equal(c.searchClean("まとめ売り"), "まとめ売り");
++  assert.equal(c.searchClean("ニンテンドー3DS LL"), "ニンテンドー3DS LL");
++});
++
++test("isUntranslated spots English left as-is", () => {
++  assert.equal(c.isUntranslated("shimano ocea conquest", "shimano ocea conquest"), true);
++  assert.equal(c.isUntranslated("shimano", "シマノ"), false);
++});
++
++test("parseCurlOutput keeps the HTTP status on errors", () => {
++  try { c.parseCurlOutput('{"message":"bad"}\n400'); assert.fail(); }
++  catch (e) { assert.equal(e.status, 400); }
+ });
+ 
+ test("curlCommand passes the body by file and quotes safely", () => {
+diff --git a/test/translation-criteria.json b/test/translation-criteria.json
+new file mode 100644
+index 0000000..fc11cd8
+--- /dev/null
++++ b/test/translation-criteria.json
+@@ -0,0 +1,15 @@
++{
++  "_about": "Translation quality test. Each English input passes if DeepL's cleaned output matches one of the accepted answers (spaces ignored). Edit this list to change what 'good' means.",
++  "cases": [
++    { "en": "surf fishing reel", "accept": ["投げ釣り リール", "投げリール", "投げ釣りリール"] },
++    { "en": "surf fishing rod", "accept": ["投げ竿", "サーフロッド", "投竿"] },
++    { "en": "cassette player", "accept": ["カセットプレーヤー", "カセットプレイヤー"] },
++    { "en": "portable CD player", "accept": ["ポータブルCDプレーヤー", "ポータブルCDプレイヤー"] },
++    { "en": "digital camera", "accept": ["デジカメ"] },
++    { "en": "Game Boy Advance SP", "accept": ["ゲームボーイアドバンスSP"] },
++    { "en": "Nintendo 3DS LL", "accept": ["ニンテンドー3DS LL", "3DS LL"] },
++    { "en": "shimano ocea conquest", "accept": ["シマノ オシアコンクエスト", "シマノ オシア コンクエスト"] },
++    { "en": "seiko automatic watch junk", "accept": ["セイコー 自動巻き 腕時計 ジャンク", "セイコー 自動巻 腕時計 ジャンク", "セイコー 自動巻き腕時計 ジャンク", "セイコー 自動巻き腕時計 ジャンク品"] },
++    { "en": "bait reel", "accept": ["ベイトリール"] }
++  ]
++}
+-- 
+2.43.0
+

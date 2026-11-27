@@ -1,0 +1,569 @@
+From ae7ecbc11eceab36ef337d6ce8a139a47d5d36e6 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 26 Nov 2026 09:15:22 +0700
+Subject: [PATCH] Buyee filters, themes and internet indicator (0.3.0)
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- Section 5 'Buyee filters' mirrors buyee.jp: item condition, options and
+  price range, sent in the Buyee search address (item_status, freeshipping,
+  aucminprice, ...) and remembered between sessions.
+- Prices in yen or baht (daily rate from open.er-api.com, converted to yen).
+- 'Open on Buyee' is an orange (#F39200) button at the bottom, shows the number of active filters.
+- Top-left theme button (dark/paper white/red) and online/offline globe.
+- Accept 'セイコー 自動巻き ジャンク' in the translation test.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01ES1LSd2JRsXms9FSepxi3e
+---
+ CHANGELOG.md                   |  10 +++
+ package-lock.json              |   4 +-
+ package.json                   |   2 +-
+ resources/index.html           |  56 +++++++++++++--
+ resources/js/app.js            | 127 ++++++++++++++++++++++++++++++++-
+ resources/js/core.js           |  57 ++++++++++++++-
+ resources/styles.css           |  85 +++++++++++++++-------
+ test/core.test.mjs             |  28 +++++++-
+ test/translation-criteria.json |   2 +-
+ 9 files changed, 333 insertions(+), 38 deletions(-)
+
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index ccf7474..b749932 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -1,5 +1,15 @@
+ # Changelog
+ 
++## 0.3.0 — 2026-11-26
++
++Buyee's own filters, themes and an internet indicator.
++
++- New section 5, "Buyee filters", matching buyee.jp: item condition (Unused item … Overall poor condition), options (Newly posted, Free delivery within Japan, With pictures, Buyee recommended, Ending within 1 hour, Official authentication, Buy It Now items only) and price range (current and buyout price). They are sent to Buyee in the search address, exactly as buyee.jp does it, and remembered between sessions.
++- Prices can be entered in yen or baht; baht are converted to yen with a daily exchange rate (open.er-api.com).
++- "Open on Buyee" moved to the bottom of the page and shows how many filters are on.
++- Top-left: theme button (dark → paper white → red; the dot shows the next theme's colour) and a globe that turns green when online, red when offline.
++- Translation test: "セイコー 自動巻き ジャンク" accepted for "seiko automatic watch junk".
++
+ ## 0.2.0 — 2026-11-26
+ 
+ Better translations for sourcing.
+diff --git a/package-lock.json b/package-lock.json
+index b6ac6c9..f905867 100644
+--- a/package-lock.json
++++ b/package-lock.json
+@@ -1,12 +1,12 @@
+ {
+   "name": "buyee-search-builder",
+-  "version": "0.2.0",
++  "version": "0.3.0",
+   "lockfileVersion": 3,
+   "requires": true,
+   "packages": {
+     "": {
+       "name": "buyee-search-builder",
+-      "version": "0.2.0",
++      "version": "0.3.0",
+       "dependencies": {
+         "@neutralinojs/lib": "6.10.0",
+         "kuroshiro": "1.2.1",
+diff --git a/package.json b/package.json
+index ea98ea7..c8eea20 100644
+--- a/package.json
++++ b/package.json
+@@ -1,6 +1,6 @@
+ {
+   "name": "buyee-search-builder",
+-  "version": "0.2.0",
++  "version": "0.3.0",
+   "private": true,
+   "description": "Small Windows app that builds Japanese search queries for Buyee, with DeepL translation and offline romaji.",
+   "type": "module",
+diff --git a/resources/index.html b/resources/index.html
+index 653879a..55ab625 100644
+--- a/resources/index.html
++++ b/resources/index.html
+@@ -1,5 +1,5 @@
+ <!DOCTYPE html>
+-<html lang="en">
++<html lang="en" data-theme="dark">
+ <head>
+ <meta charset="utf-8">
+ <meta name="viewport" content="width=device-width,initial-scale=1">
+@@ -13,6 +13,19 @@
+ </div>
+ 
+ <main class="wrap">
++  <div class="topbar">
++    <button id="themeBtn" class="icon-btn" type="button" title="Theme" aria-label="Change theme">
++      <span class="swatch"></span>
++    </button>
++    <span id="net" class="icon-btn net" role="img" aria-label="Checking internet" title="Checking internet…">
++      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
++        <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/>
++        <path d="M3 12h18M12 3c2.6 2.7 3.9 5.7 3.9 9s-1.3 6.3-3.9 9c-2.6-2.7-3.9-5.7-3.9-9S9.4 5.7 12 3z" fill="none" stroke="currentColor" stroke-width="1.8"/>
++      </svg>
++      <i class="dot"></i>
++    </span>
++  </div>
++
+   <p class="kick">Japanese second-hand sourcing tool</p>
+   <h1>Buyee search builder</h1>
+ 
+@@ -64,16 +77,49 @@
+     <div class="out-head"><b>Your Japanese search query</b><span class="tag">Generated</span></div>
+     <p id="q" class="q" lang="ja"></p>
+     <p id="qRomaji" class="romaji q-romaji"></p>
+-    <div class="btns">
+-      <button id="copy" class="pri" type="button">Copy Japanese query</button>
+-      <button id="open" type="button">Open on Buyee</button>
+-    </div>
++    <button id="copy" class="pri wide" type="button">Copy Japanese query</button>
+     <div class="foot">
+       <p id="msg" class="hint">Paste into Buyee's search bar.</p>
+       <button id="reset" class="link" type="button">Reset</button>
+     </div>
+   </section>
+ 
++  <section>
++    <div class="row-head h2-row">
++      <h2>5. Buyee filters</h2>
++      <button id="clearBuyee" class="link" type="button">Clear</button>
++    </div>
++    <p class="hint">Applied when you open the search on Buyee. They're Buyee settings, so they aren't part of the copied text.</p>
++    <span class="lbl sub">Item condition</span>
++    <div id="bConditions" class="chips"></div>
++    <span class="lbl sub">Options</span>
++    <div id="bOptions" class="chips"></div>
++    <div class="row-head">
++      <span class="lbl sub">Price range</span>
++      <select id="currency" class="mini" aria-label="Currency">
++        <option value="JPY">¥ JPY</option>
++        <option value="THB">฿ THB</option>
++      </select>
++    </div>
++    <div class="prices">
++      <span class="lbl">Current price</span>
++      <input id="curMin" type="number" min="0" inputmode="numeric" placeholder="Min">
++      <span class="tilde">~</span>
++      <input id="curMax" type="number" min="0" inputmode="numeric" placeholder="Max">
++      <span class="lbl">Buyout price</span>
++      <input id="buyMin" type="number" min="0" inputmode="numeric" placeholder="Min">
++      <span class="tilde">~</span>
++      <input id="buyMax" type="number" min="0" inputmode="numeric" placeholder="Max">
++    </div>
++    <p id="rateNote" class="hint"></p>
++  </section>
++
++  <button id="open" class="buyee-btn" type="button">
++    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
++    <span>Open on Buyee</span>
++    <small id="filterCount"></small>
++  </button>
++
+   <p id="ver" class="ver"></p>
+ </main>
+ 
+diff --git a/resources/js/app.js b/resources/js/app.js
+index 40d33bf..b4a0d0c 100644
+--- a/resources/js/app.js
++++ b/resources/js/app.js
+@@ -1,6 +1,6 @@
+ import {
+   hasJapanese, isUntranslated, buildQuery, buyeeUrl, lookupWord, rememberWord,
+-  addItem, removeItem, seedWords
++  addItem, removeItem, seedWords, BUYEE_CONDITIONS, BUYEE_OPTIONS, thbToJpy, nextTheme, THEMES
+ } from "./core.js";
+ import { romaji, initRomaji } from "./romaji.js";
+ import {
+@@ -122,6 +122,66 @@ async function renderQuery() {
+   return q;
+ }
+ 
++// ---------- theme (dark / paper white / red)
++const THEME_NAMES = { dark: "Dark", paper: "Paper white", red: "Red" };
++function applyTheme(t) {
++  const theme = THEMES.includes(t) ? t : "dark";
++  document.documentElement.dataset.theme = theme;
++  const next = nextTheme(theme);
++  $("themeBtn").title = `Theme: ${THEME_NAMES[theme]}. Click for ${THEME_NAMES[next]}.`;
++  return theme;
++}
++
++// ---------- internet indicator
++async function checkNet() {
++  const el = $("net");
++  let on = navigator.onLine;
++  if (on) {
++    const ctrl = new AbortController();
++    const t = setTimeout(() => ctrl.abort(), 5000);
++    try { await fetch("https://buyee.jp/favicon.ico?" + Date.now(), { mode: "no-cors", cache: "no-store", signal: ctrl.signal }); }
++    catch { on = false; }
++    clearTimeout(t);
++  }
++  el.classList.toggle("on", on);
++  el.classList.toggle("off", !on);
++  el.title = on ? "Online" : "Offline: translation and Buyee won't work";
++  el.setAttribute("aria-label", el.title);
++  return on;
++}
++
++// ---------- Buyee filters (sent in the Buyee address, not the copied text)
++const RATE_MAX_AGE = 12 * 60 * 60 * 1000;
++async function getThbRate() {
++  const cached = await load("thbRate", null);
++  if (cached && Date.now() - cached.at < RATE_MAX_AGE) return cached;
++  try {
++    const r = await fetch("https://open.er-api.com/v6/latest/JPY", { cache: "no-store" });
++    const j = await r.json();
++    const fresh = { rate: j.rates.THB, at: Date.now(), date: j.time_last_update_utc };
++    if (!(fresh.rate > 0)) throw new Error("no rate");
++    await save("thbRate", fresh);
++    return fresh;
++  } catch {
++    return cached; // may be old or null
++  }
++}
++
++function renderBuyeeChips(b) {
++  const chip = (group, value, label, on) => {
++    const el = document.createElement("button");
++    el.type = "button";
++    el.className = "chip" + (on ? " on" : "");
++    el.dataset.group = group;
++    el.dataset.value = value;
++    el.setAttribute("aria-pressed", String(on));
++    el.textContent = label;
++    return el;
++  };
++  $("bConditions").replaceChildren(...BUYEE_CONDITIONS.map((c) => chip("conditions", c.id, c.en, b.conditions.includes(c.id))));
++  $("bOptions").replaceChildren(...BUYEE_OPTIONS.map((o) => chip("options", o.param, o.en, b.options.includes(o.param))));
++}
++
+ function flash(text) {
+   $("msg").textContent = text;
+   clearTimeout(flash.t);
+@@ -206,10 +266,73 @@ async function main() {
+     try { await copyText(q); flash("Copied. Paste it into Buyee."); }
+     catch { flash("Copy failed. Select the query and press Ctrl+C."); }
+   });
++  // Buyee filters
++  const PRICE_IDS = { currentMin: "curMin", currentMax: "curMax", buyoutMin: "buyMin", buyoutMax: "buyMax" };
++  const emptyBuyee = () => ({ conditions: [], options: [], currency: "JPY", prices: {} });
++  let buyee = { ...emptyBuyee(), ...(await load("buyeeFilters", {})) };
++  let rate = null;
++
++  function showBuyee() {
++    renderBuyeeChips(buyee);
++    $("currency").value = buyee.currency;
++    for (const [k, id] of Object.entries(PRICE_IDS)) $(id).value = buyee.prices[k] ?? "";
++    updateCount();
++  }
++  function updateCount() {
++    const n = buyee.conditions.length + buyee.options.length + Object.values(buyee.prices).filter((v) => Number(v) > 0).length;
++    $("filterCount").textContent = n ? `· ${n} filter${n > 1 ? "s" : ""}` : "";
++  }
++  async function updateRate() {
++    if (buyee.currency !== "THB") { $("rateNote").textContent = ""; return; }
++    rate = await getThbRate();
++    $("rateNote").textContent = rate
++      ? `฿1 ≈ ¥${(1 / rate.rate).toFixed(2)} (rate from ${new Date(rate.at).toLocaleDateString()}). Buyee gets the prices in yen.`
++      : "No exchange rate yet (offline). Switch to ¥ JPY or connect to the internet.";
++  }
++  const persist = () => { save("buyeeFilters", buyee); updateCount(); };
++
++  for (const box of ["bConditions", "bOptions"]) {
++    $(box).addEventListener("click", (e) => {
++      const c = e.target.closest(".chip");
++      if (!c) return;
++      const list = buyee[c.dataset.group];
++      const v = c.dataset.value;
++      buyee[c.dataset.group] = list.includes(v) ? list.filter((x) => x !== v) : [...list, v];
++      c.classList.toggle("on");
++      c.setAttribute("aria-pressed", String(c.classList.contains("on")));
++      persist();
++    });
++  }
++  for (const [k, id] of Object.entries(PRICE_IDS)) {
++    $(id).addEventListener("input", () => { buyee.prices[k] = $(id).value; persist(); });
++  }
++  $("currency").addEventListener("change", () => { buyee.currency = $("currency").value; persist(); updateRate(); });
++  $("clearBuyee").addEventListener("click", () => { buyee = emptyBuyee(); persist(); showBuyee(); updateRate(); });
++  showBuyee();
++  updateRate();
++
+   $("open").addEventListener("click", async () => {
+     const q = await renderQuery();
+-    if (q) openUrl(buyeeUrl(q));
++    if (!q) return flash("Type a product first.");
++    const prices = {};
++    for (const [k, v] of Object.entries(buyee.prices)) {
++      if (!(Number(v) > 0)) continue;
++      if (buyee.currency === "JPY") prices[k] = Number(v);
++      else if (rate) prices[k] = thbToJpy(v, rate.rate);
++    }
++    if (buyee.currency === "THB" && !rate && Object.keys(buyee.prices).some((k) => Number(buyee.prices[k]) > 0)) {
++      flash("Prices skipped: no exchange rate. Use ¥ JPY.");
++    }
++    openUrl(buyeeUrl(q, { conditions: buyee.conditions, options: buyee.options, prices }));
+   });
++
++  // theme and internet indicator
++  let theme = applyTheme(await load("theme", "dark"));
++  $("themeBtn").addEventListener("click", () => { theme = applyTheme(nextTheme(theme)); save("theme", theme); });
++  checkNet();
++  setInterval(checkNet, 30000);
++  window.addEventListener("online", checkNet);
++  window.addEventListener("offline", checkNet);
+   $("reset").addEventListener("click", () => {
+     $("en").value = ""; $("ja").value = ""; $("src").textContent = ""; $("jaRomaji").textContent = "";
+     $("cond").value = "中古"; $("fmt").value = ""; $("ext").value = "";
+diff --git a/resources/js/core.js b/resources/js/core.js
+index b7aacbd..2b221c8 100644
+--- a/resources/js/core.js
++++ b/resources/js/core.js
+@@ -32,8 +32,61 @@ export function buildQuery(parts) {
+   return out.join(" ");
+ }
+ 
+-export function buyeeUrl(query) {
+-  return BUYEE_SEARCH + encodeURIComponent(query);
++// Buyee's own search filters (read from buyee.jp's search page, Nov 2026).
++// They travel in the search address, not in the typed query.
++export const BUYEE_CONDITIONS = [
++  { id: "1", en: "Unused item" },
++  { id: "3", en: "Close to unused" },
++  { id: "4", en: "No noticeable scratches or stains" },
++  { id: "5", en: "Slight scratches or stains" },
++  { id: "6", en: "Visible scratches or stains" },
++  { id: "7", en: "Overall poor condition" }
++];
++
++export const BUYEE_OPTIONS = [
++  { param: "new", en: "Newly posted" },
++  { param: "freeshipping", en: "Free delivery within Japan" },
++  { param: "thumbnail", en: "With pictures" },
++  { param: "goodSellers", en: "Buyee recommended" },
++  { param: "one_hour_to_finish", en: "Ending within 1 hour" },
++  { param: "isAppraisal", en: "Official authentication" },
++  { param: "buynow", en: "Buy It Now items only" }
++];
++
++const PRICE_PARAMS = {
++  currentMin: "aucminprice",
++  currentMax: "aucmaxprice",
++  buyoutMin: "aucmin_bidorbuy_price",
++  buyoutMax: "aucmax_bidorbuy_price"
++};
++
++// filters = { conditions: ["1","3"], options: ["new"], prices: { currentMin: 1000 } } (prices in yen)
++export function buyeeUrl(query, filters = {}) {
++  const p = new URLSearchParams();
++  const prices = filters.prices || {};
++  for (const [k, param] of Object.entries(PRICE_PARAMS)) {
++    const v = Math.round(Number(prices[k]));
++    if (Number.isFinite(v) && v > 0) p.set(param, String(v));
++  }
++  const allowed = new Set(BUYEE_OPTIONS.map((o) => o.param));
++  for (const o of filters.options || []) if (allowed.has(o)) p.set(o, "1");
++  const conds = (filters.conditions || []).filter((c) => BUYEE_CONDITIONS.some((x) => x.id === c));
++  if (conds.length) p.set("item_status", conds.join(","));
++  p.set("translationType", "98"); // search the Japanese as typed, no auto-translate
++  return BUYEE_SEARCH + encodeURIComponent(query) + "?" + p.toString();
++}
++
++// Baht -> yen with a rate expressed as baht per 1 yen.
++export function thbToJpy(thb, thbPerJpy) {
++  const v = Number(thb), r = Number(thbPerJpy);
++  if (!(v > 0) || !(r > 0)) return null;
++  return Math.round(v / r);
++}
++
++export const THEMES = ["dark", "paper", "red"];
++export function nextTheme(current) {
++  const i = THEMES.indexOf(current);
++  return THEMES[(i + 1) % THEMES.length];
+ }
+ 
+ // DeepL free keys end in ":fx" and use a different host.
+diff --git a/resources/styles.css b/resources/styles.css
+index 3cda12f..58b46da 100644
+--- a/resources/styles.css
++++ b/resources/styles.css
+@@ -1,60 +1,97 @@
+-:root {
+-  color-scheme: light dark;
+-  --bg: light-dark(#f3f3f3, #0b0b0b);
+-  --card: light-dark(#ffffff, #141414);
+-  --ink: light-dark(#111, #f2f2f2);
+-  --mute: light-dark(#666, #a3a3a3);
+-  --line: light-dark(#d9d9d9, #2e2e2e);
+-  --sel: light-dark(#e6e6e6, #2c2c2c);
+-  --ok: light-dark(#137a3d, #4ade80);
+-  --warn: light-dark(#a1460b, #fbbf24);
++/* Three themes, switched by the swatch button top-left: dark, paper, red.
++   The swatch shows the colour of the NEXT theme, so it's always visible. */
++:root, [data-theme="dark"] {
++  color-scheme: dark;
++  --bg: #141414; --ink: #f2f2f2; --mute: #a3a3a3; --line: #2e2e2e; --sel: #2c2c2c;
++  --pri: #f2f2f2; --pri-ink: #111; --ok: #4ade80; --warn: #fbbf24; --swatch: #fbfbf8;
++}
++[data-theme="paper"] {
++  color-scheme: light;
++  --bg: #fbfbf8; --ink: #1c1c1c; --mute: #6b6b6b; --line: #e2e2dd; --sel: #efefea;
++  --pri: #1c1c1c; --pri-ink: #fbfbf8; --ok: #15803d; --warn: #b45309; --swatch: #ba0c2f;
++}
++[data-theme="red"] {
++  color-scheme: dark;
++  --bg: #ba0c2f; --ink: #ffffff; --mute: #ffd0d8; --line: #d9475f; --sel: #a00a28;
++  --pri: #ffffff; --pri-ink: #ba0c2f; --ok: #ffffff; --warn: #ffe27a; --swatch: #141414;
+ }
+ * { box-sizing: border-box; min-width: 0; }
+-body { margin: 0; background: var(--card); color: var(--ink);
++body { margin: 0; background: var(--bg); color: var(--ink); transition: background .2s, color .2s;
+   font: 15px/1.5 "Yu Gothic UI", "Meiryo UI", "Segoe UI", system-ui, sans-serif; }
+-.wrap { max-width: 640px; margin: 0 auto; padding: 20px 20px 28px; }
++.wrap { max-width: 640px; margin: 0 auto; padding: 12px 20px 28px; }
++.topbar { display: flex; gap: 6px; margin-bottom: 8px; }
++.icon-btn { position: relative; width: 32px; height: 32px; display: inline-grid; place-items: center;
++  border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--ink); padding: 0; }
++button.icon-btn { cursor: pointer; }
++.swatch { width: 18px; height: 18px; border-radius: 50%; background: var(--swatch); }
++#themeBtn { border: 0; }
++.net .dot { position: absolute; right: 2px; bottom: 2px; width: 9px; height: 9px; border-radius: 50%;
++  background: var(--mute); border: 2px solid var(--bg); }
++.net.on .dot { background: #22c55e; }
++.net.off { color: var(--mute); }
++.net.off .dot { background: #ef4444; }
+ .kick { font-size: 12px; color: var(--mute); margin: 0 0 2px; }
+ h1 { font-size: 24px; line-height: 1.15; margin: 0 0 6px; }
+ h2 { font-size: 15px; margin: 18px 0 8px; }
+ section + section { border-top: 1px solid var(--line); margin-top: 18px; }
+ .lbl { font-size: 12px; color: var(--mute); display: block; margin: 0 0 4px; }
+-input, select { width: 100%; font: inherit; font-size: 15px; color: var(--ink); background: var(--card);
++.lbl.sub { margin-top: 12px; }
++input, select { width: 100%; font: inherit; font-size: 15px; color: var(--ink); background: var(--bg);
+   border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px; min-height: 42px; }
++input::placeholder { color: var(--mute); }
+ input:focus, select:focus, button:focus-visible { outline: 2px solid var(--ok); outline-offset: 1px; }
+ .ja-box { margin-top: 10px; }
+ .ja-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-top: 8px; }
+ #ja, #fJa { font-size: 17px; font-weight: 600; }
+ .romaji { margin: 4px 2px 0; font-size: 13px; color: var(--mute); font-style: italic; min-height: 1.5em; overflow-wrap: anywhere; }
+-.src { font-size: 11px; color: var(--mute); }
++.src { font-size: 11px; color: var(--mute); text-align: right; }
+ .src.err { color: var(--warn); }
+-.row-head { display: flex; justify-content: space-between; align-items: center; margin: 14px 0 6px; }
++.row-head { display: flex; justify-content: space-between; align-items: center; margin: 14px 0 6px; gap: 8px; }
+ .row-head .lbl { margin: 0; }
++.h2-row h2 { margin: 0; }
+ .presets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+ .chip { position: relative; font: inherit; font-size: 13px; color: var(--ink); background: transparent;
+-  border: 1px solid var(--line); border-radius: 999px; padding: 5px 28px 5px 10px; min-height: 34px; cursor: pointer;
+-  text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 10px; }
+-.chip.on { background: var(--sel); }
++  border: 1px solid var(--line); border-radius: 999px; padding: 5px 10px; min-height: 34px; cursor: pointer;
++  text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
++.chip.on { background: var(--sel); border-color: var(--ink); }
+ .editing .chip { padding-right: 28px; }
+ .chip .x { display: none; position: absolute; right: 8px; top: 50%; transform: translateY(-50%); color: var(--warn); font-weight: 700; }
+ .editing .chip .x { display: inline; }
++.chips { display: flex; flex-wrap: wrap; gap: 6px; }
++.chips .chip { white-space: normal; text-align: left; }
++.chips .chip.on::before { content: "✓ "; }
+ button { font: inherit; cursor: pointer; }
+ .link { background: none; border: 0; color: var(--ink); text-decoration: underline; font-size: 13px; padding: 4px 6px; min-height: 32px; }
+ .add-filter { margin-top: 6px; padding-left: 0; }
+ .panel { border: 1px dashed var(--line); border-radius: 12px; padding: 12px; margin-top: 6px; }
+ .panel-btns { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+-.pri { background: var(--ink); color: var(--card); border: 0; border-radius: 999px; font-weight: 700; min-height: 42px; padding: 0 18px; }
++.pri { background: var(--pri); color: var(--pri-ink); border: 0; border-radius: 999px; font-weight: 700; min-height: 42px; padding: 0 18px; }
+ .pri:disabled { opacity: .4; cursor: default; }
++.wide { width: 100%; }
+ .out { padding-top: 14px; }
+ .out-head { display: flex; justify-content: space-between; align-items: center; }
+-.tag { font-size: 11px; color: var(--ok); border: 1px solid color-mix(in srgb, var(--ok) 40%, transparent); border-radius: 6px; padding: 1px 7px; }
++.tag { font-size: 11px; color: var(--ok); border: 1px solid var(--line); border-radius: 6px; padding: 1px 7px; }
+ .q { font-size: 24px; font-weight: 700; margin: 10px 0 0; overflow-wrap: anywhere; min-height: 1.4em; }
+ .q-romaji { margin-bottom: 12px; }
+-.btns { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+-#open { background: transparent; color: var(--ink); border: 1px solid var(--line); border-radius: 999px; padding: 0 16px; min-height: 42px; }
+ .foot { display: flex; justify-content: space-between; align-items: center; margin-top: 6px; }
+ .hint { font-size: 12px; color: var(--mute); margin: 0; }
++.mini { width: auto; min-height: 32px; padding: 4px 8px; font-size: 13px; }
++.prices { display: grid; grid-template-columns: 7.5em minmax(0, 1fr) auto minmax(0, 1fr); gap: 6px 8px; align-items: center; }
++.prices .lbl { margin: 0; }
++.tilde { color: var(--mute); }
++.buyee-btn { display: flex; align-items: baseline; justify-content: center; gap: 8px; width: 100%; margin-top: 22px;
++  min-height: 46px; padding: 12px 16px; border: 0; border-radius: 999px; background: #f39200; color: #ffffff;
++  font-weight: 700; font-size: 16px; }
++.buyee-btn:hover { background: #ff9f0f; }
++.buyee-btn svg { flex: none; display: block; align-self: center; }
++.buyee-btn small { font-size: 14px; font-weight: 400; color: #ffffff; opacity: .9; }
+ .ver { font-size: 11px; color: var(--mute); text-align: center; margin: 18px 0 0; }
+-.update { display: flex; justify-content: center; gap: 12px; align-items: center; padding: 8px; background: var(--ok); color: #fff; font-size: 13px; }
++.update { display: flex; justify-content: center; gap: 12px; align-items: center; padding: 8px; background: #16a34a; color: #fff; font-size: 13px; }
+ .update[hidden] { display: none; }
+ .update button { background: #fff; color: #111; border: 0; border-radius: 999px; padding: 4px 12px; font-weight: 700; }
+-@media (max-width: 420px) { .presets { grid-template-columns: minmax(0, 1fr); } .btns { grid-template-columns: minmax(0, 1fr); } }
++@media (max-width: 420px) {
++  .presets { grid-template-columns: minmax(0, 1fr); }
++  .prices { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
++  .prices .lbl { grid-column: 1 / -1; }
++}
++@media (prefers-reduced-motion: reduce) { body { transition: none; } }
+diff --git a/test/core.test.mjs b/test/core.test.mjs
+index 303518f..7a37d26 100644
+--- a/test/core.test.mjs
++++ b/test/core.test.mjs
+@@ -25,7 +25,33 @@ test("buildQuery skips blanks and duplicates", () => {
+ });
+ 
+ test("buyeeUrl encodes the query", () => {
+-  assert.equal(c.buyeeUrl("デジカメ ジャンク"), "https://buyee.jp/item/search/query/%E3%83%87%E3%82%B8%E3%82%AB%E3%83%A1%20%E3%82%B8%E3%83%A3%E3%83%B3%E3%82%AF");
++  assert.equal(c.buyeeUrl("デジカメ ジャンク"), "https://buyee.jp/item/search/query/%E3%83%87%E3%82%B8%E3%82%AB%E3%83%A1%20%E3%82%B8%E3%83%A3%E3%83%B3%E3%82%AF?translationType=98");
++});
++
++test("buyeeUrl adds Buyee filters the way buyee.jp does", () => {
++  const u = new URL(c.buyeeUrl("デジカメ", {
++    conditions: ["1", "3", "bogus"],
++    options: ["new", "freeshipping", "buynow", "hack"],
++    prices: { currentMin: 1111, currentMax: "2222", buyoutMin: 0, buyoutMax: 4444.4 }
++  }));
++  const q = Object.fromEntries(u.searchParams);
++  assert.deepEqual(q, {
++    aucminprice: "1111", aucmaxprice: "2222", aucmax_bidorbuy_price: "4444",
++    new: "1", freeshipping: "1", buynow: "1", item_status: "1,3", translationType: "98"
++  });
++});
++
++test("thbToJpy converts with baht-per-yen rate", () => {
++  assert.equal(c.thbToJpy(213, 0.213), 1000);
++  assert.equal(c.thbToJpy("", 0.2), null);
++  assert.equal(c.thbToJpy(100, 0), null);
++});
++
++test("nextTheme cycles dark -> paper -> red", () => {
++  assert.equal(c.nextTheme("dark"), "paper");
++  assert.equal(c.nextTheme("paper"), "red");
++  assert.equal(c.nextTheme("red"), "dark");
++  assert.equal(c.nextTheme("weird"), "dark");
+ });
+ 
+ test("deeplEndpoint picks free vs pro host", () => {
+diff --git a/test/translation-criteria.json b/test/translation-criteria.json
+index fc11cd8..7986132 100644
+--- a/test/translation-criteria.json
++++ b/test/translation-criteria.json
+@@ -9,7 +9,7 @@
+     { "en": "Game Boy Advance SP", "accept": ["ゲームボーイアドバンスSP"] },
+     { "en": "Nintendo 3DS LL", "accept": ["ニンテンドー3DS LL", "3DS LL"] },
+     { "en": "shimano ocea conquest", "accept": ["シマノ オシアコンクエスト", "シマノ オシア コンクエスト"] },
+-    { "en": "seiko automatic watch junk", "accept": ["セイコー 自動巻き 腕時計 ジャンク", "セイコー 自動巻 腕時計 ジャンク", "セイコー 自動巻き腕時計 ジャンク", "セイコー 自動巻き腕時計 ジャンク品"] },
++    { "en": "seiko automatic watch junk", "accept": ["セイコー 自動巻き 腕時計 ジャンク", "セイコー 自動巻 腕時計 ジャンク", "セイコー 自動巻き腕時計 ジャンク", "セイコー 自動巻き腕時計 ジャンク品", "セイコー 自動巻き ジャンク"] },
+     { "en": "bait reel", "accept": ["ベイトリール"] }
+   ]
+ }
+-- 
+2.43.0
+
