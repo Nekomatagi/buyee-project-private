@@ -27,8 +27,10 @@
 | Releases | github.com/Nekomatagi/buyee-search-builder/releases (latest: **v0.4.4**) |
 | Patches sent so far | `patches/` in the zip (v0.2.0 → v0.4.4) |
 | Project notes | Notion (work account): "🇯🇵 Japan → Thailand Sourcing Project", with a Tasks database and private pages. **Copy in `notion-export/`** in case the new account can't reach it |
-| Programming files on my PC | `WORKKK` folder |
-| This handover | My Google Drive folder + the zip |
+| Programming files on my PC | **`C:\Users\Intangible\Downloads\DL DEC 25-26\WORKKK`**, synced to Google Drive |
+| This handover | `WORKKK\HANDOVER.md` + `WORKKK\buyee-project-handover.zip` (and a private GitHub repo, see 5b) |
+
+**How I want to work (27 Nov 2026):** save and update files **directly in my WORKKK folder on my PC** (ask me for folder access through the Claude desktop app, then write there). It syncs to Google Drive by itself, so files are in the cloud without extra steps. Don't just send files in chat when you can write them there. Update files in place; don't leave old duplicates. WORKKK also holds my other work (Scapade, XtremeMac, packaging files): **never move, rename or delete those**; only touch this project's files.
 
 **If Notion was on the work account:** recreate it on my personal Notion from `notion-export/` (the project page, the 3 private pages, and the tasks table).
 
@@ -81,6 +83,23 @@
 **Thaimart (Thai-owned marketplace, launched Jul 2026):** not our sales channel (we don't sell goods). Maybe later for their resources (TV shopping, creators). I know someone close to the owner. **No pitch now.**
 
 **Protecting the idea:** register the company and trademark the brand name in Thailand before talking to anyone; share results, never the how; NDA before detailed talks; agreements with repairers; ask an IP lawyer when serious. Most of all: **run the first 10 repair jobs.**
+
+## 5b. Working with GitHub Copilot (notes, 27 Nov 2026)
+
+**What's in the cloud:** only what's on GitHub. The app code is in the public repo `Nekomatagi/buyee-search-builder`. Folders on my PC are not synced; Copilot works on its own local copy (likely `AI WORK\buyee-search-builder`) and pushes to GitHub.
+
+**Private project repo:** `Nekomatagi/buyee-project-private` (**private**, never public) holds this HANDOVER.md, `notion-export/` and `patches/`. Give the new Claude chat access to both repos.
+
+**What Copilot is best at (use it for these):**
+- Applying Claude's patch files (`git am`), opening the PR, waiting for checks, merging, and confirming the release. This is our main flow.
+- Reading GitHub Actions logs when a build fails, re-running failed jobs, and reporting the exact error.
+- Repo housekeeping: secrets (I paste the value myself), Pages settings, branch clean-up, release assets.
+- Small, clear code fixes when I describe exactly what's wrong (Claude reviews the result).
+- Keeping the private repo up to date: "add this file to buyee-project-private and push".
+
+**Keep with Claude:** planning, design decisions, research, writing patches for new features, Notion/project notes, and checking Copilot's work.
+
+**Rules for both:** every change gets a new version number; nothing from the platform vision goes into the public repo; never paste API keys in chat.
 
 ## 6. Open decisions for me
 
